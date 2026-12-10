@@ -145,32 +145,47 @@ V.planning = async () => {
   top('Mon planning', 'Aujourd\'hui et demain', true);
   const us = await St.users(); let h = '';
   for (const d of [today(), addDays(today(), 1)]) {
-    const ok = await St.planValide(d), r = ok && (await St.planning(d)).find(x => x.uid === S.me.id);
+    const ok = await St.planValide(d), r = ok && (await St.planning(d)).find(x => x.chauffeurs.includes(S.me.id));
     h += `<h3 class="sec">${d === today() ? "Aujourd'hui" : 'Demain'} · ${fdate(d)}</h3>`;
     if (!ok) { h += `<div class="card muted">Le planning n'est pas encore validé.</div>`; continue; }
-    if (!r || r.site === 'Repos') { h += `<div class="card"><span class="pill p-ok">Repos</span></div>`; continue; }
-    const b = r.binome && us.find(u => u.id === r.binome);
+    if (!r) { h += `<div class="card"><span class="pill p-ok">Repos</span></div>`; continue; }
+    const b = r.chauffeurs.filter(x => x !== S.me.id).map(x => us.find(u => u.id === x)).filter(Boolean);
     h += `<div class="card"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:28px;margin:10px 0 4px">${esc(r.heure)}</h3>
-    <div class="row"><span>Tournée</span><b>${esc(r.tour)}</b></div><div class="row"><span>Équipe</span><b>${b ? 'En binôme avec ' + esc(b.nom) : 'Seul'}</b></div></div>`;
+    <div class="row"><span>Tournée</span><b>${esc(r.tour)}</b></div><div class="row"><span>Équipe</span><b>${b.length ? 'En binôme avec ' + b.map(x => esc(x.nom)).join(', ') : 'Seul'}</b></div></div>`;
   }
   return h + `<p class="muted">Tu vois uniquement ton planning.</p>`;
 };
 
-// --- Saisie planning (gérant) ---
+// --- Saisie planning (gérant) : site → tournée → chauffeurs ---
+const HOURS = (() => { const a = []; for (let h = 3; h <= 12; h++) { a.push(pad(h) + ':00'); a.push(pad(h) + ':30'); } return a; })();
 V.saisie = async () => {
-  const date = S.param.sdate || addDays(today(), 1);
+  const date = S.param.sdate || addDays(today(), 1), site = S.param.ssite || Object.keys(C.sites)[0];
   top('Planning', fdate(date), true);
-  const ch = (await St.users()).filter(u => u.role === 'chauffeur'), rows = await St.planning(date), ok = await St.planValide(date);
-  if (!S.param.draft || S.param.draftDate !== date) { S.param.draftDate = date; S.param.draft = ch.map(u => rows.find(r => r.uid === u.id) || { uid: u.id, site: 'Repos', tour: '', heure: '06:00', binome: '' }); }
-  const D = S.param.draft, hours = []; for (let h = 3; h <= 12; h++) { hours.push(pad(h) + ':00'); hours.push(pad(h) + ':30'); }
-  return `<input class="in" type="date" id="sdate" value="${date}"><p class="muted">${ok ? '<span class="pill p-ok">Validé et envoyé</span> Tu peux encore le modifier.' : 'Pas encore validé : les chauffeurs ne le voient pas.'}</p>` +
-  D.map((r, k) => { const u = ch.find(x => x.id === r.uid); return `<div class="card"><b>${esc(u.nom)}</b><div class="g2" style="margin-top:8px">
-   <select class="in" data-site="${k}" aria-label="Site">${['Repos', ...Object.keys(C.sites)].map(x => `<option${x === r.site ? ' selected' : ''}>${x}</option>`).join('')}</select>
-   ${r.site === 'Repos' ? '<span></span>' : `<select class="in" data-f="tour" data-k="${k}" aria-label="Tournée">${C.sites[r.site].map(x => `<option${x === r.tour ? ' selected' : ''}>${x}</option>`).join('')}</select>
-   <select class="in" data-f="heure" data-k="${k}" aria-label="Heure">${hours.map(h => `<option${h === r.heure ? ' selected' : ''}>${h}</option>`).join('')}</select>
-   <select class="in" data-f="binome" data-k="${k}" aria-label="Binôme"><option value="">Seul</option>${ch.filter(x => x.id !== u.id).map(x => `<option value="${x.id}"${x.id === r.binome ? ' selected' : ''}>Binôme : ${esc(x.nom)}</option>`).join('')}</select>`}</div></div>`; }).join('') +
-  `<button class="btn" data-act="valid">Valider et envoyer aux chauffeurs</button>`;
+  const ch = (await St.users()).filter(u => u.role === 'chauffeur'), ok = await St.planValide(date);
+  if (!S.param.draft || S.param.draftDate !== date) { S.param.draftDate = date; S.param.draft = JSON.parse(JSON.stringify(await St.planning(date))); }
+  const D = S.param.draft, nom = id => (ch.find(u => u.id === id) || {}).nom || '?';
+  const where = id => D.find(r => r.chauffeurs.includes(id));
+  const placed = new Set(D.flatMap(r => r.chauffeurs));
+  let h = `<input class="in" type="date" id="sdate" value="${date}">
+  <p class="muted">${ok ? '<span class="pill p-ok">Validé et envoyé</span> Tu peux encore le modifier.' : 'Pas encore validé : les chauffeurs ne le voient pas.'}</p>
+  <div class="seg" style="flex-wrap:wrap">${Object.keys(C.sites).map(s => { const n = D.filter(r => r.site === s).length; return `<button class="${s === site ? 'on' : ''}" data-act="ssite" data-s="${s}">${s}${n ? ' (' + n + ')' : ''}</button>`; }).join('')}</div>`;
+  const ed = S.param.edit;
+  h += C.sites[site].map(t => {
+    const r = D.find(x => x.site === site && x.tour === t);
+    if (ed === t) {
+      const opt = (sel, i) => `<select class="in" id="ch${i}" aria-label="${i ? 'Binôme' : 'Chauffeur'}"><option value="">${i ? 'Pas de binôme' : 'Choisir un chauffeur'}</option>${ch.map(u => { const w = where(u.id), busy = w && !(w.site === site && w.tour === t); return `<option value="${u.id}"${u.id === sel ? ' selected' : ''}>${esc(u.nom)}${busy ? ' (déjà sur ' + esc(w.site + ' ' + w.tour) + ')' : ''}</option>`; }).join('')}</select>`;
+      return `<div class="card" style="border:2px solid var(--blue)"><b style="font-size:18px">${esc(t)}</b><span class="lbl">Heure</span><select class="in" id="eh">${HOURS.map(x => `<option${x === (r ? r.heure : '06:00') ? ' selected' : ''}>${x}</option>`).join('')}</select>
+      <span class="lbl">Chauffeur</span>${opt(r && r.chauffeurs[0], 0)}<span class="lbl">Binôme</span>${opt(r && r.chauffeurs[1], 1)}
+      <div class="g2"><button class="btn sm" data-act="esave" data-t="${esc(t)}">Enregistrer</button>${r ? `<button class="btn ghost sm" data-act="edel" data-t="${esc(t)}">Retirer</button>` : `<button class="btn ghost sm" data-act="ecancel">Annuler</button>`}</div></div>`;
+    }
+    return `<button class="card row" style="width:100%;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px" data-act="edit" data-t="${esc(t)}"><span><b>${esc(t)}</b><br><small class="muted">${r ? r.chauffeurs.map(nom).map(esc).join(' + ') : 'Non attribuée'}</small></span>${r ? `<span class="pill p-b">${r.heure}</span>` : '<span class="pill p-w">À attribuer</span>'}</button>`;
+  }).join('');
+  const libres = ch.filter(u => !placed.has(u.id));
+  h += `<div class="card"><b>${placed.size} chauffeur(s) placé(s)</b><p class="muted" style="margin:4px 0 0">${libres.length ? 'En repos ou sans tournée : ' + libres.map(u => esc(u.nom)).join(', ') : 'Tous les chauffeurs ont une tournée.'}</p></div>
+  <button class="btn" data-act="valid">Valider et envoyer aux chauffeurs</button>`;
+  return h;
 };
+
 
 // --- Compte rendu tournée ---
 V.cr = async () => {
@@ -326,7 +341,23 @@ document.addEventListener('click', async e => {
   if (a === 'puser') { S.param.puser = id; return render(); }
   if (a === 'pback') { delete S.param.puser; return render(); }
   if (a === 'export') return exportMois();
-  if (a === 'valid') { const D = S.param.draft.map(r => r.site === 'Repos' ? { ...r, tour: '', binome: '' } : r); await St.setPlanning(S.param.draftDate, D, true); toast('Planning validé et envoyé'); return render(); }
+  if (a === 'valid') { await St.setPlanning(S.param.draftDate, S.param.draft, true); toast('Planning validé et envoyé'); return render(); }
+  if (a === 'ssite') { S.param.ssite = b.dataset.s; delete S.param.edit; return render(); }
+  if (a === 'edit') { S.param.edit = b.dataset.t; return render(); }
+  if (a === 'ecancel') { delete S.param.edit; return render(); }
+  if (a === 'edel' || a === 'esave') {
+    const site = S.param.ssite || Object.keys(C.sites)[0], t = b.dataset.t;
+    let D = S.param.draft.filter(r => !(r.site === site && r.tour === t));
+    if (a === 'esave') {
+      const ids = [$('ch0').value, $('ch1').value].filter(Boolean).filter((x, i, A) => A.indexOf(x) === i);
+      if (!ids.length) { toast('Choisis au moins un chauffeur'); return; }
+      const moved = D.filter(r => r.chauffeurs.some(x => ids.includes(x)));
+      D = D.map(r => ({ ...r, chauffeurs: r.chauffeurs.filter(x => !ids.includes(x)) })).filter(r => r.chauffeurs.length);
+      D.push({ site, tour: t, heure: $('eh').value, chauffeurs: ids });
+      if (moved.length) toast('Chauffeur déplacé de ' + moved.map(r => r.site + ' ' + r.tour).join(', '));
+    }
+    S.param.draft = D; delete S.param.edit; return render();
+  }
   if (a === 'crsite') { S.param.crsite = b.dataset.s; return render(); }
   if (a === 'vseg') { S.param.vseg = b.dataset.s; return render(); }
   if (a === 'aseg') { S.param.aseg = b.dataset.s; return render(); }
@@ -339,12 +370,10 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const t = e.target, d = t.dataset;
   if (t.id === 'pdate') { S.param.pdate = t.value; delete S.param.puser; return render(); }
-  if (t.id === 'sdate') { S.param.sdate = t.value; return render(); }
+  if (t.id === 'sdate') { S.param.sdate = t.value; delete S.param.edit; return render(); }
   if (t.id === 'cadate') { S.param.cadate = t.value; return render(); }
   if (t.id === 'cam') { S.param.cam = t.value; return render(); }
   if (t.id === 'pm') { S.param.pm = t.value; return render(); }
-  if (d.site != null) { const r = S.param.draft[+d.site]; r.site = t.value; r.tour = t.value === 'Repos' ? '' : C.sites[t.value][0]; return render(); }
-  if (d.f) { S.param.draft[+d.k][d.f] = t.value; return; }
   if (d.tar != null) { await St.setTarif(d.tar, t.value === '' ? undefined : num(t.value)); return toast('Prix enregistré'); }
   if (d.veh) { await St.update('parc', d.veh, { nom: t.value.trim() || 'Sans nom' }); return toast('Véhicule renommé'); }
   if (d.uname) { await St.updateUser(d.uname, { nom: t.value.trim() || 'Sans nom' }); return toast('Nom enregistré'); }

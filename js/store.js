@@ -13,7 +13,7 @@
     return {
       users: C.comptesTest.map(u => ({ ...u })),
       pointages: [],      // {id, uid, date, arr, dep, ref, nb}
-      planning: {},       // date -> [{uid, site, tour, heure, binome}]
+      planning: {},       // date -> [{site, tour, heure, chauffeurs:[uid, uid]}]
       planValide: {},     // date -> true
       comptesRendus: [],  // {id, uid, date, site, tour, st, livres, absents, refuses, encaisse}
       pleins: [],         // {id, uid, date, heure, vehicule, litres, km}
@@ -41,7 +41,8 @@
     async add(name, obj) { const o = { id: uid(), ...obj }; list(name).push(o); save(); return o; },
     async update(name, id, patch) { const o = list(name).find(x => x.id === id); if (o) Object.assign(o, patch); save(); return o; },
     async remove(name, id) { db[name] = list(name).filter(x => x.id !== id); save(); },
-    async planning(date) { return db.planning[date] || []; },
+    // planning : [{site, tour, heure, chauffeurs:[uid, uid binôme]}] (ancien format par chauffeur converti)
+    async planning(date) { return (db.planning[date] || []).map(r => r.chauffeurs ? r : { site: r.site, tour: r.tour, heure: r.heure, chauffeurs: [r.uid, r.binome].filter(Boolean) }).filter(r => r.site && r.site !== 'Repos'); },
     async setPlanning(date, rows, valide) { db.planning[date] = rows; if (valide) db.planValide[date] = true; save(); },
     async planValide(date) { return !!db.planValide[date]; },
     async tarifs() { return db.tarifs; },
