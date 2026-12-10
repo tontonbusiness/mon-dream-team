@@ -190,15 +190,19 @@ V.saisie = async () => {
 // --- Compte rendu tournée ---
 V.cr = async () => {
   top('Compte rendu tournée', 'Fin de journée', true);
-  const site = S.param.crsite || 'NAGA', tours = C.sites[site].filter(t => /^Livreur/.test(t));
+  // Chauffeur : sa tournée du jour vient du planning ; il ne choisit pas de sous-traitant.
+  let mineToday = null;
+  if (!isG() && await St.planValide(today())) { const r = (await St.planning(today())).find(x => x.chauffeurs.includes(S.me.id)); if (r && C.compteRenduSites.includes(r.site) && /^Livreur/.test(r.tour)) mineToday = r; }
+  const site = S.param.crsite || (mineToday ? mineToday.site : 'NAGA'), tours = C.sites[site].filter(t => /^Livreur/.test(t));
   const mine = (await St.all('comptesRendus')).filter(c => isG() ? c.date === today() : c.uid === S.me.id).slice(-10).reverse();
   return `<div class="seg">${C.compteRenduSites.map(s => `<button class="${s === site ? 'on' : ''}" data-act="crsite" data-s="${s}">${s}</button>`).join('')}</div>
-  <form id="f-cr"><div class="card"><span class="lbl">Sous-traitant</span><select class="in" name="st">${C.sousTraitants.map(x => `<option>${x}</option>`).join('')}</select>
-  <span class="lbl">Tournée</span><select class="in" name="tour">${tours.map(x => `<option>${x}</option>`).join('')}</select></div>
+  <form id="f-cr"><div class="card">${isG() ? `<span class="lbl">Sous-traitant</span><select class="in" name="st">${C.sousTraitants.map(x => `<option>${x}</option>`).join('')}</select>` : ''}
+  <span class="lbl">Tournée</span><select class="in" name="tour">${tours.map(x => `<option${mineToday && mineToday.site === site && mineToday.tour === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
+  ${mineToday && mineToday.site === site ? `<p class="muted" style="margin:6px 0 0">Ta tournée du jour d'après le planning.</p>` : ''}</div>
   <div class="card"><div class="cnt"><div><input name="livres" type="number" inputmode="numeric" min="0" value="0" aria-label="Livrés"><span>Livrés</span></div><div><input name="absents" type="number" inputmode="numeric" min="0" value="0" aria-label="Absents"><span>Absents</span></div><div><input name="refuses" type="number" inputmode="numeric" min="0" value="0" aria-label="Refusés"><span>Refusés</span></div></div>
   <span class="lbl">Somme encaissée (€)</span><input class="in" name="encaisse" type="number" inputmode="decimal" min="0" step="0.01" value="0"></div>
   <button class="btn" type="submit">Envoyer le compte rendu</button></form>
-  ${mine.length ? `<h3 class="sec">${isG() ? "Comptes rendus d'aujourd'hui" : 'Mes derniers comptes rendus'}</h3><div class="card">${mine.map(c => `<div class="row"><span><b>${esc(c.tour)}</b> · ${esc(c.site)}<br><small class="muted">${fshort(c.date)} · ${esc(c.st)}</small></span><span style="text-align:right">${c.livres} livrés<br><small class="muted">${c.absents} abs. · ${c.refuses} ref. · ${eur(c.encaisse)}</small></span></div>`).join('')}</div>` : ''}`;
+  ${mine.length ? `<h3 class="sec">${isG() ? "Comptes rendus d'aujourd'hui" : 'Mes derniers comptes rendus'}</h3><div class="card">${mine.map(c => `<div class="row"><span><b>${esc(c.tour)}</b> · ${esc(c.site)}<br><small class="muted">${fshort(c.date)}${isG() ? ' · ' + esc(c.st) : ''}</small></span><span style="text-align:right">${c.livres} livrés<br><small class="muted">${c.absents} abs. · ${c.refuses} ref. · ${eur(c.encaisse)}</small></span></div>`).join('')}</div>` : ''}`;
 };
 
 // --- Plein + signalement (chauffeur) ---
@@ -392,7 +396,7 @@ document.addEventListener('submit', async e => {
     if (!u) { $('err').textContent = 'Identifiant inconnu'; return; } S.loginUser = u; S.pin = ''; return render();
   }
   if (f.id === 'f-cr') {
-    await St.add('comptesRendus', { uid: S.me.id, date: today(), site: S.param.crsite || 'NAGA', tour: F.tour, st: F.st, livres: +F.livres || 0, absents: +F.absents || 0, refuses: +F.refuses || 0, encaisse: num(F.encaisse) });
+    await St.add('comptesRendus', { uid: S.me.id, date: today(), site: f.closest('main').querySelector('.seg .on').dataset.s, tour: F.tour, st: isG() ? F.st : 'Dream Team', livres: +F.livres || 0, absents: +F.absents || 0, refuses: +F.refuses || 0, encaisse: num(F.encaisse) });
     toast('Compte rendu envoyé'); return isG() ? render() : go('home');
   }
   if (f.id === 'f-plein') { await St.add('pleins', { uid: S.me.id, date: today(), heure: hm(), vehicule: F.vehicule, litres: num(F.litres), km: +F.km || 0 }); toast('Plein enregistré'); return go('home'); }
