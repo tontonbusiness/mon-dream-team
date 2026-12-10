@@ -188,21 +188,33 @@ V.saisie = async () => {
 
 
 // --- Compte rendu tournée ---
+const crForm = (prev, head) => `<form id="f-cr">${head}
+  <div class="card"><div class="cnt"><div><input name="livres" type="number" inputmode="numeric" min="0" value="${prev ? prev.livres : 0}" aria-label="Livrés"><span>Livrés</span></div><div><input name="absents" type="number" inputmode="numeric" min="0" value="${prev ? prev.absents : 0}" aria-label="Absents"><span>Absents</span></div><div><input name="refuses" type="number" inputmode="numeric" min="0" value="${prev ? prev.refuses : 0}" aria-label="Refusés"><span>Refusés</span></div></div>
+  <span class="lbl">Somme encaissée (€)</span><input class="in" name="encaisse" type="number" inputmode="decimal" min="0" step="0.01" value="${prev ? prev.encaisse : 0}"></div>
+  <button class="btn" type="submit">${prev ? 'Enregistrer la correction' : 'Envoyer le compte rendu'}</button></form>`;
 V.cr = async () => {
   top('Compte rendu tournée', 'Fin de journée', true);
-  // Chauffeur : sa tournée du jour vient du planning ; il ne choisit pas de sous-traitant.
-  let mineToday = null;
-  if (!isG() && await St.planValide(today())) { const r = (await St.planning(today())).find(x => x.chauffeurs.includes(S.me.id)); if (r && C.compteRenduSites.includes(r.site) && /^Livreur/.test(r.tour)) mineToday = r; }
-  const site = S.param.crsite || (mineToday ? mineToday.site : 'NAGA'), tours = C.sites[site].filter(t => /^Livreur/.test(t));
-  const mine = (await St.all('comptesRendus')).filter(c => isG() ? c.date === today() : c.uid === S.me.id).slice(-10).reverse();
-  return `<div class="seg">${C.compteRenduSites.map(s => `<button class="${s === site ? 'on' : ''}" data-act="crsite" data-s="${s}">${s}</button>`).join('')}</div>
-  <form id="f-cr"><div class="card">${isG() ? `<span class="lbl">Sous-traitant</span><select class="in" name="st">${C.sousTraitants.map(x => `<option>${x}</option>`).join('')}</select>` : ''}
-  <span class="lbl">Tournée</span><select class="in" name="tour">${tours.map(x => `<option${mineToday && mineToday.site === site && mineToday.tour === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
-  ${mineToday && mineToday.site === site ? `<p class="muted" style="margin:6px 0 0">Ta tournée du jour d'après le planning.</p>` : ''}</div>
-  <div class="card"><div class="cnt"><div><input name="livres" type="number" inputmode="numeric" min="0" value="0" aria-label="Livrés"><span>Livrés</span></div><div><input name="absents" type="number" inputmode="numeric" min="0" value="0" aria-label="Absents"><span>Absents</span></div><div><input name="refuses" type="number" inputmode="numeric" min="0" value="0" aria-label="Refusés"><span>Refusés</span></div></div>
-  <span class="lbl">Somme encaissée (€)</span><input class="in" name="encaisse" type="number" inputmode="decimal" min="0" step="0.01" value="0"></div>
-  <button class="btn" type="submit">Envoyer le compte rendu</button></form>
-  ${mine.length ? `<h3 class="sec">${isG() ? "Comptes rendus d'aujourd'hui" : 'Mes derniers comptes rendus'}</h3><div class="card">${mine.map(c => `<div class="row"><span><b>${esc(c.tour)}</b> · ${esc(c.site)}<br><small class="muted">${fshort(c.date)}${isG() ? ' · ' + esc(c.st) : ''}</small></span><span style="text-align:right">${c.livres} livrés<br><small class="muted">${c.absents} abs. · ${c.refuses} ref. · ${eur(c.encaisse)}</small></span></div>`).join('')}</div>` : ''}`;
+  const all = await St.all('comptesRendus'), us = await St.users();
+  if (!isG()) {
+    // Chauffeur : la tournée vient du planning validé, il valide seulement le contenu.
+    const r = (await St.planValide(today())) && (await St.planning(today())).find(x => x.chauffeurs.includes(S.me.id));
+    if (!r || !C.compteRenduSites.includes(r.site) || !/^Livreur/.test(r.tour))
+      return `<div class="card" style="text-align:center"><h3>Pas de compte rendu à faire</h3><p class="muted">${r ? 'Ta tournée du jour (' + esc(r.site + ' ' + r.tour) + ') est au forfait : pas de compte rendu.' : "Tu n'as pas de tournée NAGA ou Montpellier aujourd'hui dans le planning validé."}</p></div>`;
+    const prev = all.find(c => c.date === today() && c.site === r.site && c.tour === r.tour);
+    S.param.crTarget = { site: r.site, tour: r.tour, id: prev && prev.id };
+    const by = prev && us.find(u => u.id === prev.uid);
+    if (prev && !S.param.crEdit) return `<div class="card"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:26px;margin:10px 0 4px">${esc(r.tour)}</h3><span class="pill p-ok">Compte rendu envoyé${by && by.id !== S.me.id ? ' par ' + esc(by.nom) : ''}</span>
+      <div class="row" style="margin-top:8px"><span>Livrés</span><b>${prev.livres}</b></div><div class="row"><span>Absents</span><b>${prev.absents}</b></div><div class="row"><span>Refusés</span><b>${prev.refuses}</b></div><div class="row"><span>Encaissé</span><b>${eur(prev.encaisse)}</b></div></div>
+      <button class="btn ghost" data-act="credit">Corriger</button>`;
+    return crForm(prev, `<div class="card"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:26px;margin:10px 0 0">${esc(r.tour)}</h3><p class="muted" style="margin:4px 0 0">${fdate(today())}</p></div>`);
+  }
+  // Gérant : choisit le site, la tournée et le sous-traitant (tournées sous-traitées).
+  S.param.crTarget = null;
+  const site = S.param.crsite || 'NAGA', tours = C.sites[site].filter(t => /^Livreur/.test(t)), L = all.filter(c => c.date === today()).reverse();
+  return `<div class="seg">${C.compteRenduSites.map(s => `<button class="${s === site ? 'on' : ''}" data-act="crsite" data-s="${s}">${s}</button>`).join('')}</div>` +
+  crForm(null, `<div class="card"><span class="lbl">Sous-traitant</span><select class="in" name="st">${C.sousTraitants.map(x => `<option>${x}</option>`).join('')}</select>
+  <span class="lbl">Tournée</span><select class="in" name="tour">${tours.map(x => `<option>${x}</option>`).join('')}</select><input type="hidden" name="site" value="${site}"></div>`) +
+  (L.length ? `<h3 class="sec">Comptes rendus d'aujourd'hui</h3><div class="card">${L.map(c => { const u = us.find(x => x.id === c.uid); return `<div class="row"><span><b>${esc(c.site)} ${esc(c.tour)}</b><br><small class="muted">${esc(c.st)} · ${esc(u ? u.nom : '?')}</small></span><span style="text-align:right">${c.livres} livrés<br><small class="muted">${c.absents} abs. · ${c.refuses} ref. · ${eur(c.encaisse)}</small></span></div>`; }).join('')}</div>` : '');
 };
 
 // --- Plein + signalement (chauffeur) ---
@@ -366,6 +378,7 @@ document.addEventListener('click', async e => {
     }
     S.param.draft = D; delete S.param.edit; return render();
   }
+  if (a === 'credit') { S.param.crEdit = true; return render(); }
   if (a === 'crsite') { S.param.crsite = b.dataset.s; return render(); }
   if (a === 'vseg') { S.param.vseg = b.dataset.s; return render(); }
   if (a === 'aseg') { S.param.aseg = b.dataset.s; return render(); }
@@ -396,8 +409,11 @@ document.addEventListener('submit', async e => {
     if (!u) { $('err').textContent = 'Identifiant inconnu'; return; } S.loginUser = u; S.pin = ''; return render();
   }
   if (f.id === 'f-cr') {
-    await St.add('comptesRendus', { uid: S.me.id, date: today(), site: f.closest('main').querySelector('.seg .on').dataset.s, tour: F.tour, st: isG() ? F.st : 'Dream Team', livres: +F.livres || 0, absents: +F.absents || 0, refuses: +F.refuses || 0, encaisse: num(F.encaisse) });
-    toast('Compte rendu envoyé'); return isG() ? render() : go('home');
+    const v = { livres: +F.livres || 0, absents: +F.absents || 0, refuses: +F.refuses || 0, encaisse: num(F.encaisse) }, T = S.param.crTarget;
+    if (T && T.id) { await St.update('comptesRendus', T.id, v); S.param.crEdit = false; toast('Compte rendu corrigé'); return render(); }
+    if (T) await St.add('comptesRendus', { uid: S.me.id, date: today(), site: T.site, tour: T.tour, st: 'Dream Team', ...v });
+    else await St.add('comptesRendus', { uid: S.me.id, date: today(), site: F.site, tour: F.tour, st: F.st, ...v });
+    toast('Compte rendu envoyé'); return render();
   }
   if (f.id === 'f-plein') { await St.add('pleins', { uid: S.me.id, date: today(), heure: hm(), vehicule: F.vehicule, litres: num(F.litres), km: +F.km || 0 }); toast('Plein enregistré'); return go('home'); }
   if (f.id === 'f-sig') {
