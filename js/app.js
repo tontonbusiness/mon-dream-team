@@ -143,7 +143,7 @@ V.pointageDetail = async () => {
 // --- Mon planning (chauffeur) ---
 V.planning = async () => {
   top('Mon planning', 'Aujourd\'hui et demain', true);
-  const us = await St.users(); let h = '';
+  const us = await St.users(), veh = (await St.all('parc')).find(v => v.chauffeur === S.me.id); let h = '';
   for (const d of [today(), addDays(today(), 1)]) {
     const ok = await St.planValide(d), r = ok && (await St.planning(d)).find(x => x.chauffeurs.includes(S.me.id));
     h += `<h3 class="sec">${d === today() ? "Aujourd'hui" : 'Demain'} · ${fdate(d)}</h3>`;
@@ -151,7 +151,7 @@ V.planning = async () => {
     if (!r) { h += `<div class="card"><span class="pill p-ok">Repos</span></div>`; continue; }
     const b = r.chauffeurs.filter(x => x !== S.me.id).map(x => us.find(u => u.id === x)).filter(Boolean);
     h += `<div class="card"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:28px;margin:10px 0 4px">${esc(r.heure)}</h3>
-    <div class="row"><span>Tournée</span><b>${esc(r.tour)}</b></div><div class="row"><span>Équipe</span><b>${b.length ? 'En binôme avec ' + b.map(x => esc(x.nom)).join(', ') : 'Seul'}</b></div></div>`;
+    <div class="row"><span>Tournée</span><b>${esc(r.tour)}</b></div>${veh ? `<div class="row"><span>Véhicule</span><b>${esc(veh.nom)}</b></div>` : ''}<div class="row"><span>Équipe</span><b>${b.length ? 'En binôme avec ' + b.map(x => esc(x.nom)).join(', ') : 'Seul'}</b></div></div>`;
   }
   return h + `<p class="muted">Tu vois uniquement ton planning.</p>`;
 };
@@ -202,7 +202,7 @@ V.cr = async () => {
 };
 
 // --- Plein + signalement (chauffeur) ---
-const vopts = async () => (await St.all('parc')).map(v => `<option>${esc(v.nom)}</option>`).join('');
+const vopts = async () => { const P = await St.all('parc'), mine = S.me && P.find(v => v.chauffeur === S.me.id); return (mine ? `<option>${esc(mine.nom)}</option>` : '') + P.filter(v => v !== mine).map(v => `<option>${esc(v.nom)}</option>`).join(''); };
 V.vehicule = async () => {
   top('Véhicule', 'Plein cuve et signalement', true);
   const seg = S.param.vseg || 'plein', vo = await vopts();
@@ -246,10 +246,14 @@ V.pleins = async () => {
 
 // --- Parc (gérant) ---
 V.parc = async () => {
-  top('Parc véhicules', 'Remplace les noms par les immatriculations', true);
-  const P = await St.all('parc');
-  return `<p class="muted" style="margin-top:0">Ces noms apparaissent dans les listes des chauffeurs et de l'atelier.</p><div class="card">${P.map(v => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0"><input class="in" data-veh="${v.id}" value="${esc(v.nom)}" aria-label="Nom du véhicule"><button class="tb" style="background:var(--bg);color:var(--warn)" data-act="delveh" data-id="${v.id}" aria-label="Supprimer">✕</button></div>`).join('')}</div>
-  <button class="btn ghost" data-act="addveh">+ Ajouter un véhicule</button>`;
+  top('Parc véhicules', 'Immatriculation et chauffeur attribué', true);
+  const P = await St.all('parc'), ch = (await St.users()).filter(u => u.role === 'chauffeur'), f = S.param.pf || 'tous';
+  const L = f === 'libres' ? P.filter(v => !v.chauffeur) : f === 'attr' ? P.filter(v => v.chauffeur) : P;
+  return `<p class="muted" style="margin-top:0">Remplace les noms par les immatriculations et choisis le chauffeur qui conduit chaque véhicule. Son véhicule sera proposé en premier quand il fait un plein ou un signalement.</p>
+  <div class="seg"><button class="${f === 'tous' ? 'on' : ''}" data-act="pf" data-s="tous">Tous (${P.length})</button><button class="${f === 'attr' ? 'on' : ''}" data-act="pf" data-s="attr">Attribués (${P.filter(v => v.chauffeur).length})</button><button class="${f === 'libres' ? 'on' : ''}" data-act="pf" data-s="libres">Libres</button></div>` +
+  L.map(v => `<div class="card"><div style="display:flex;gap:8px;align-items:center"><input class="in" data-veh="${v.id}" value="${esc(v.nom)}" aria-label="Nom ou immatriculation"><button class="tb" style="background:var(--bg);color:var(--warn)" data-act="delveh" data-id="${v.id}" aria-label="Supprimer">✕</button></div>
+   <span class="lbl">Chauffeur attribué</span><select class="in" data-vch="${v.id}" aria-label="Chauffeur attribué"><option value="">Aucun</option>${ch.map(u => `<option value="${u.id}"${u.id === v.chauffeur ? ' selected' : ''}>${esc(u.nom)}</option>`).join('')}</select></div>`).join('') +
+  `<button class="btn ghost" data-act="addveh">+ Ajouter un véhicule</button>`;
 };
 
 // --- Tarifs ---
@@ -363,6 +367,7 @@ document.addEventListener('click', async e => {
   if (a === 'aseg') { S.param.aseg = b.dataset.s; return render(); }
   if (a === 'cas') { S.param.cas = b.dataset.s; return render(); }
   if (a === 'st') { const s = (await St.all('signalements')).find(x => x.id === id); await St.update('signalements', id, { statut: s.statut === 'À traiter' ? 'Pris en charge' : 'Réparé' }); return render(); }
+  if (a === 'pf') { S.param.pf = b.dataset.s; return render(); }
   if (a === 'addveh') { await St.add('parc', { nom: 'Nouveau véhicule', cat: '' }); return render(); }
   if (a === 'delveh') { if (confirm('Supprimer ce véhicule de la liste ?')) { await St.remove('parc', id); render(); } return; }
 });
@@ -375,6 +380,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'cam') { S.param.cam = t.value; return render(); }
   if (t.id === 'pm') { S.param.pm = t.value; return render(); }
   if (d.tar != null) { await St.setTarif(d.tar, t.value === '' ? undefined : num(t.value)); return toast('Prix enregistré'); }
+  if (d.vch != null) { await St.update('parc', d.vch, { chauffeur: t.value || null }); return toast(t.value ? 'Chauffeur attribué' : 'Attribution retirée'); }
   if (d.veh) { await St.update('parc', d.veh, { nom: t.value.trim() || 'Sans nom' }); return toast('Véhicule renommé'); }
   if (d.uname) { await St.updateUser(d.uname, { nom: t.value.trim() || 'Sans nom' }); return toast('Nom enregistré'); }
 });
