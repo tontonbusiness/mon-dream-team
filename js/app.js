@@ -1,0 +1,387 @@
+// Mon Dream Team — écrans
+(function () {
+const C = window.MDT_CONFIG, St = window.Store;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const today = () => ymd(new Date());
+const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return ymd(new Date(y, m - 1, d + n)); };
+const fdate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); };
+const fshort = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }); };
+const hm = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const mins = (a, b) => (+b.slice(0, 2) * 60 + +b.slice(3)) - (+a.slice(0, 2) * 60 + +a.slice(3));
+const dur = m => Math.floor(m / 60) + ' h ' + pad(m % 60);
+const eur = n => (Math.round(n * 100) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' €';
+const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
+const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2400); };
+
+const I = {
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/></svg>',
+  fuel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21V5a2 2 0 012-2h6a2 2 0 012 2v16M3 21h12M14 9h2a2 2 0 012 2v5a1.5 1.5 0 003 0V8l-3-3M6 8h6"/></svg>',
+  tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h8"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  euro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6a7 7 0 100 12M4 10h10M4 14h10"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4.5a3.5 3.5 0 010 7M22 20c0-3-2-5-5-5.7"/></svg>',
+  truck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6h12v10H2zM14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>'
+};
+const MODS = {
+  tdb: ['Tableau de bord', 'chart'], pointage: ['Pointage', 'clock'], planning: ['Mon planning', 'cal'],
+  saisie: ['Planning', 'cal'], cr: ['Compte rendu tournée', 'box'], vehicule: ['Plein cuve et signalement', 'fuel'],
+  atelier: ['Atelier', 'tool'], pleins: ['Pleins cuve', 'fuel'], parc: ['Parc véhicules', 'truck'],
+  ca: ["Chiffre d'affaires", 'euro'], tarifs: ['Tarifs', 'doc'], salaries: ['Salariés', 'users'], bulletins: ['Bulletins', 'doc']
+};
+const ROLES = {
+  chauffeur: ['pointage', 'planning', 'cr', 'vehicule', 'bulletins'],
+  preparateur: ['pointage', 'bulletins'],
+  atelier: ['atelier', 'bulletins'],
+  gerant_salaries: ['tdb', 'pointage', 'saisie', 'ca', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc'],
+  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'pointage', 'saisie', 'ca', 'cr', 'tarifs', 'salaries', 'bulletins']
+};
+const RN = { chauffeur: 'Chauffeur', preparateur: 'Préparateur', atelier: 'Atelier', gerant: 'Gérant' };
+
+const S = { me: null, view: 'home', pin: '', loginUser: null, param: {} };
+const isG = () => S.me && S.me.role === 'gerant';
+const mods = () => isG() ? ROLES['gerant_' + (S.me.focus || 'salaries')] : ROLES[S.me.role];
+
+// ---------- calculs ----------
+const tk = (site, tour) => 'F|' + site + '|' + tour;
+const prixClient = (t, site, tour) => num(t[site === 'Montpellier' ? 'C|Montpellier|' + tour : 'C|NAGA']);
+const coutST = (t, st) => num(t['S|' + st]);
+async function caJour(date) {
+  const t = await St.tarifs(), out = { forfaits: [], cr: [], ca: 0, cout: 0 };
+  if (await St.planValide(date)) {
+    const seen = new Set();
+    for (const r of await St.planning(date)) {
+      if (!C.forfaitSites.includes(r.site) || /^Livreur/.test(r.tour)) continue;
+      const k = r.site + '|' + r.tour; if (seen.has(k)) continue; seen.add(k);
+      const v = num(t[tk(r.site, r.tour)]); out.forfaits.push({ site: r.site, tour: r.tour, v }); out.ca += v;
+    }
+  }
+  for (const c of (await St.all('comptesRendus')).filter(c => c.date === date)) {
+    const v = c.livres * prixClient(t, c.site, c.tour), k = c.st && c.st !== 'Dream Team' ? c.livres * coutST(t, c.st) : 0;
+    out.cr.push({ ...c, v, k }); out.ca += v; out.cout += k;
+  }
+  out.marge = out.ca - out.cout; return out;
+}
+
+// ---------- en-tête ----------
+function top(title, sub, back) {
+  const h = $('top');
+  if (!back) { h.className = 'top home'; h.innerHTML = `<img src="img/logo.png" alt="Dream Team Transport et Services"><span style="flex:1"></span>` + (S.me ? `<button class="tb" data-act="logout">Quitter</button>` : ''); return; }
+  h.className = 'top';
+  h.innerHTML = `<button class="tb" data-go="${back === true ? 'home' : back}" aria-label="Retour">←</button><h2>${esc(title)}<small>${esc(sub || '')}</small></h2><button class="tb" data-act="logout">Quitter</button>`;
+}
+
+// ---------- écrans ----------
+const V = {};
+
+V.login = async () => {
+  top();
+  return `<img class="logo-big" src="img/logo.png" alt=""><h2 style="text-align:center;font-size:24px">Mon Dream Team</h2>
+  <form id="f-login"><span class="lbl">Identifiant</span><input class="in" id="uid" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="prénom.nom">
+  <p id="err" style="color:var(--warn);font-size:14px;min-height:20px;margin:6px 0 0"></p><button class="btn" type="submit">Continuer</button></form>
+  ${C.modeTest ? `<div class="card" style="margin-top:18px"><b>Comptes de test</b><p class="muted" style="margin:6px 0 0">gerant.salaries · gerant.parc · mecanicien · chauffeur1 à chauffeur16 · preparateur1 à preparateur10. N'importe quel code à 6 chiffres.</p></div>` : ''}`;
+};
+
+V.pin = async () => {
+  top();
+  return `<h2 style="text-align:center;font-size:22px;margin-top:8px">Bonjour ${esc(S.loginUser.nom.split(' ')[0])}</h2><p class="muted" style="text-align:center;margin:4px 0 0">Tape ton code à 6 chiffres</p>
+  <div style="display:flex;gap:10px;justify-content:center;margin:20px 0">${[0, 1, 2, 3, 4, 5].map(i => `<i style="width:14px;height:14px;border-radius:50%;border:2px solid var(--blue);${i < S.pin.length ? 'background:var(--blue)' : ''}"></i>`).join('')}</div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'x', 0, '⌫'].map(d => d === 'x' ? `<button class="btn ghost" style="margin:0;font-size:14px" data-act="cancelpin">Retour</button>` : `<button style="min-height:58px;border-radius:16px;border:0;background:var(--bg);color:var(--ink);font:700 22px Archivo,sans-serif;cursor:pointer" data-act="pd" data-d="${d}">${d}</button>`).join('')}</div>`;
+};
+
+V.home = async () => {
+  top();
+  const sig = (await St.all('signalements')).filter(s => s.statut !== 'Réparé').length;
+  return `<h2 style="font-size:26px;margin:2px 0">Bonjour ${esc(S.me.nom.split(' ')[0])}</h2><p class="muted" style="margin:0 0 16px">${RN[S.me.role]}</p>
+  <div class="tiles">${mods().map(m => `<button class="tile" data-go="${m}">${m === 'atelier' && sig ? `<span class="badge">${sig}</span>` : ''}${I[MODS[m][1]]}<b>${MODS[m][0]}</b></button>`).join('')}</div>`;
+};
+
+// --- Pointage salarié ---
+V.pointage = async () => {
+  if (isG()) return V.pointageEquipe();
+  top('Pointage', fdate(today()), true);
+  const p = (await St.all('pointages')).find(x => x.uid === S.me.id && x.date === today()) || {};
+  const prep = S.me.role === 'preparateur';
+  let h = `<div class="card" style="text-align:center"><span class="lbl">Heure actuelle</span><div class="big">${hm()}</div>
+  <div class="row"><span>Arrivée</span><b>${p.arr || '-'}</b></div><div class="row"><span>Départ</span><b>${p.dep || '-'}</b></div>${p.ref ? `<div class="row"><span>${esc(p.ref)}</span><b>${p.nb} produits</b></div>` : ''}</div>`;
+  if (!p.arr) h += `<button class="btn" data-act="arr">Je pointe mon arrivée</button>`;
+  else if (!p.dep) h += (prep ? `<div class="card"><span class="lbl">Référence</span><select class="in" id="ref">${C.references.map(r => `<option>${r}</option>`).join('')}</select><span class="lbl">Nombre de produits faits</span><input class="in" id="nb" type="number" inputmode="numeric" min="0" value="0"></div>` : '') + `<button class="btn alt" data-act="dep" data-id="${p.id}">Je pointe mon départ</button>`;
+  else h += `<div class="card" style="text-align:center"><span class="pill p-ok">Journée terminée · ${dur(mins(p.arr, p.dep))}</span></div>`;
+  return h;
+};
+
+// --- Pointage équipe (gérant) ---
+V.pointageEquipe = async () => {
+  const date = S.param.pdate || today();
+  if (S.param.puser) return V.pointageDetail();
+  top("Pointage de l'équipe", fdate(date), true);
+  const us = (await St.users()).filter(u => u.role !== 'gerant'), P = (await St.all('pointages')).filter(p => p.date === date);
+  const pres = P.filter(p => p.arr).length, fin = P.filter(p => p.dep).length, prod = P.reduce((a, p) => a + (+p.nb || 0), 0);
+  return `<input class="in" type="date" id="pdate" value="${date}" max="${today()}">
+  <div class="kpis" style="margin-top:12px"><div class="kpi"><b>${pres} / ${us.length}</b><span>arrivés</span></div><div class="kpi"><b>${fin}</b><span>partis</span></div>
+  <div class="kpi"><b style="color:var(--warn)">${us.length - pres}</b><span>pas pointé</span></div><div class="kpi"><b>${prod}</b><span>produits faits</span></div></div>
+  <div class="card">${us.map(u => { const p = P.find(x => x.uid === u.id) || {}; return `<button class="row" data-act="puser" data-id="${u.id}"><span><b>${esc(u.nom)}</b><br><small class="muted">${RN[u.role]}${p.ref ? ' · ' + esc(p.ref) + ' : ' + p.nb + ' produits' : ''}</small></span>
+   <span style="text-align:right;white-space:nowrap">${!p.arr ? '<span class="pill p-r">Pas pointé</span>' : p.arr + ' → ' + (p.dep || '<span class="pill p-w">en poste</span>') + (p.dep ? `<br><small class="muted">${dur(mins(p.arr, p.dep))}</small>` : '')}</span></button>`; }).join('')}</div>
+  <button class="btn ghost" data-act="export">Exporter le mois (tableur)</button>`;
+};
+V.pointageDetail = async () => {
+  const u = (await St.users()).find(x => x.id === S.param.puser), P = (await St.all('pointages')).filter(p => p.uid === u.id);
+  top(u.nom, RN[u.role] + ' · 14 derniers jours', 'pointage');
+  const days = Array.from({ length: 14 }, (_, i) => addDays(S.param.pdate || today(), -i));
+  let tot = 0, nbj = 0;
+  const rows = days.map(d => { const p = P.find(x => x.date === d) || {}; if (p.arr) nbj++; if (p.arr && p.dep) tot += mins(p.arr, p.dep);
+    return `<div class="row"><span><b>${fshort(d)}</b>${p.ref ? `<br><small class="muted">${esc(p.ref)} : ${p.nb} produits</small>` : ''}</span><span style="text-align:right;white-space:nowrap">${!p.arr ? '<span class="muted">-</span>' : p.arr + ' → ' + (p.dep || 'en poste') + (p.dep ? `<br><small class="muted">${dur(mins(p.arr, p.dep))}</small>` : '')}</span></div>`; }).join('');
+  return `<div class="kpis"><div class="kpi"><b>${dur(tot)}</b><span>travaillées</span></div><div class="kpi"><b>${nbj}</b><span>jours pointés</span></div></div><div class="card">${rows}</div>
+  <button class="btn ghost" data-act="pback">← Toute l'équipe</button>`;
+};
+
+// --- Mon planning (chauffeur) ---
+V.planning = async () => {
+  top('Mon planning', 'Aujourd\'hui et demain', true);
+  const us = await St.users(); let h = '';
+  for (const d of [today(), addDays(today(), 1)]) {
+    const ok = await St.planValide(d), r = ok && (await St.planning(d)).find(x => x.uid === S.me.id);
+    h += `<h3 class="sec">${d === today() ? "Aujourd'hui" : 'Demain'} · ${fdate(d)}</h3>`;
+    if (!ok) { h += `<div class="card muted">Le planning n'est pas encore validé.</div>`; continue; }
+    if (!r || r.site === 'Repos') { h += `<div class="card"><span class="pill p-ok">Repos</span></div>`; continue; }
+    const b = r.binome && us.find(u => u.id === r.binome);
+    h += `<div class="card"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:28px;margin:10px 0 4px">${esc(r.heure)}</h3>
+    <div class="row"><span>Tournée</span><b>${esc(r.tour)}</b></div><div class="row"><span>Équipe</span><b>${b ? 'En binôme avec ' + esc(b.nom) : 'Seul'}</b></div></div>`;
+  }
+  return h + `<p class="muted">Tu vois uniquement ton planning.</p>`;
+};
+
+// --- Saisie planning (gérant) ---
+V.saisie = async () => {
+  const date = S.param.sdate || addDays(today(), 1);
+  top('Planning', fdate(date), true);
+  const ch = (await St.users()).filter(u => u.role === 'chauffeur'), rows = await St.planning(date), ok = await St.planValide(date);
+  if (!S.param.draft || S.param.draftDate !== date) { S.param.draftDate = date; S.param.draft = ch.map(u => rows.find(r => r.uid === u.id) || { uid: u.id, site: 'Repos', tour: '', heure: '06:00', binome: '' }); }
+  const D = S.param.draft, hours = []; for (let h = 3; h <= 12; h++) { hours.push(pad(h) + ':00'); hours.push(pad(h) + ':30'); }
+  return `<input class="in" type="date" id="sdate" value="${date}"><p class="muted">${ok ? '<span class="pill p-ok">Validé et envoyé</span> Tu peux encore le modifier.' : 'Pas encore validé : les chauffeurs ne le voient pas.'}</p>` +
+  D.map((r, k) => { const u = ch.find(x => x.id === r.uid); return `<div class="card"><b>${esc(u.nom)}</b><div class="g2" style="margin-top:8px">
+   <select class="in" data-site="${k}" aria-label="Site">${['Repos', ...Object.keys(C.sites)].map(x => `<option${x === r.site ? ' selected' : ''}>${x}</option>`).join('')}</select>
+   ${r.site === 'Repos' ? '<span></span>' : `<select class="in" data-f="tour" data-k="${k}" aria-label="Tournée">${C.sites[r.site].map(x => `<option${x === r.tour ? ' selected' : ''}>${x}</option>`).join('')}</select>
+   <select class="in" data-f="heure" data-k="${k}" aria-label="Heure">${hours.map(h => `<option${h === r.heure ? ' selected' : ''}>${h}</option>`).join('')}</select>
+   <select class="in" data-f="binome" data-k="${k}" aria-label="Binôme"><option value="">Seul</option>${ch.filter(x => x.id !== u.id).map(x => `<option value="${x.id}"${x.id === r.binome ? ' selected' : ''}>Binôme : ${esc(x.nom)}</option>`).join('')}</select>`}</div></div>`; }).join('') +
+  `<button class="btn" data-act="valid">Valider et envoyer aux chauffeurs</button>`;
+};
+
+// --- Compte rendu tournée ---
+V.cr = async () => {
+  top('Compte rendu tournée', 'Fin de journée', true);
+  const site = S.param.crsite || 'NAGA', tours = C.sites[site].filter(t => /^Livreur/.test(t));
+  const mine = (await St.all('comptesRendus')).filter(c => isG() ? c.date === today() : c.uid === S.me.id).slice(-10).reverse();
+  return `<div class="seg">${C.compteRenduSites.map(s => `<button class="${s === site ? 'on' : ''}" data-act="crsite" data-s="${s}">${s}</button>`).join('')}</div>
+  <form id="f-cr"><div class="card"><span class="lbl">Sous-traitant</span><select class="in" name="st">${C.sousTraitants.map(x => `<option>${x}</option>`).join('')}</select>
+  <span class="lbl">Tournée</span><select class="in" name="tour">${tours.map(x => `<option>${x}</option>`).join('')}</select></div>
+  <div class="card"><div class="cnt"><div><input name="livres" type="number" inputmode="numeric" min="0" value="0" aria-label="Livrés"><span>Livrés</span></div><div><input name="absents" type="number" inputmode="numeric" min="0" value="0" aria-label="Absents"><span>Absents</span></div><div><input name="refuses" type="number" inputmode="numeric" min="0" value="0" aria-label="Refusés"><span>Refusés</span></div></div>
+  <span class="lbl">Somme encaissée (€)</span><input class="in" name="encaisse" type="number" inputmode="decimal" min="0" step="0.01" value="0"></div>
+  <button class="btn" type="submit">Envoyer le compte rendu</button></form>
+  ${mine.length ? `<h3 class="sec">${isG() ? "Comptes rendus d'aujourd'hui" : 'Mes derniers comptes rendus'}</h3><div class="card">${mine.map(c => `<div class="row"><span><b>${esc(c.tour)}</b> · ${esc(c.site)}<br><small class="muted">${fshort(c.date)} · ${esc(c.st)}</small></span><span style="text-align:right">${c.livres} livrés<br><small class="muted">${c.absents} abs. · ${c.refuses} ref. · ${eur(c.encaisse)}</small></span></div>`).join('')}</div>` : ''}`;
+};
+
+// --- Plein + signalement (chauffeur) ---
+const vopts = async () => (await St.all('parc')).map(v => `<option>${esc(v.nom)}</option>`).join('');
+V.vehicule = async () => {
+  top('Véhicule', 'Plein cuve et signalement', true);
+  const seg = S.param.vseg || 'plein', vo = await vopts();
+  return `<div class="seg"><button class="${seg === 'plein' ? 'on' : ''}" data-act="vseg" data-s="plein">Plein cuve</button><button class="${seg === 'sig' ? 'on' : ''}" data-act="vseg" data-s="sig">Signaler un problème</button></div>` +
+  (seg === 'plein' ? `<form id="f-plein"><div class="card"><span class="lbl">Véhicule</span><select class="in" name="vehicule">${vo}</select>
+   <span class="lbl">Litres</span><input class="in" name="litres" type="number" inputmode="decimal" min="1" step="0.1" required placeholder="ex. 85">
+   <span class="lbl">Kilométrage</span><input class="in" name="km" type="number" inputmode="numeric" min="0" required placeholder="ex. 214350"></div><button class="btn" type="submit">Enregistrer le plein</button></form>`
+  : `<form id="f-sig"><div class="card"><span class="lbl">Véhicule</span><select class="in" name="vehicule">${vo}</select>
+   <span class="lbl">Type de problème</span><select class="in" name="type">${C.typesProblemes.map(x => `<option>${x}</option>`).join('')}</select>
+   <span class="lbl">Description</span><textarea class="in" name="desc" required placeholder="Décris le problème"></textarea>
+   <span class="lbl">Photo (facultatif)</span><input class="in" type="file" accept="image/*" capture="environment" id="photo"></div><button class="btn alt" type="submit">Envoyer à l'atelier</button></form>`);
+};
+
+// --- Atelier ---
+V.atelier = async () => {
+  const S2 = await St.all('signalements'), us = await St.users(), open = S2.filter(s => s.statut !== 'Réparé');
+  top('Atelier', open.length + ' signalement(s) en cours', true);
+  const nx = { 'À traiter': 'Pris en charge', 'Pris en charge': 'Réparé' };
+  const seg = S.param.aseg || 'cours', L = (seg === 'cours' ? open : S2.filter(s => s.statut === 'Réparé')).slice().reverse();
+  const IV = (await St.all('interventions')).slice(-15).reverse();
+  return `<div class="seg"><button class="${seg === 'cours' ? 'on' : ''}" data-act="aseg" data-s="cours">En cours (${open.length})</button><button class="${seg === 'fait' ? 'on' : ''}" data-act="aseg" data-s="fait">Réparés</button></div>` +
+  (L.length ? L.map(s => { const u = us.find(x => x.id === s.uid); return `<div class="card"><div class="row" style="padding-top:0"><b>${esc(s.vehicule)}</b><span class="pill ${s.statut === 'Réparé' ? 'p-ok' : s.statut === 'À traiter' ? 'p-r' : 'p-w'}">${s.statut}</span></div>
+   <p style="margin:8px 0 4px"><b>${esc(s.type)}</b> : ${esc(s.desc)}</p><small class="muted">Par ${esc(u ? u.nom : '?')}, ${fshort(s.date)} à ${s.heure}</small>
+   ${s.photo ? `<img class="photo" src="${s.photo}" alt="Photo du problème">` : ''}
+   ${nx[s.statut] ? `<button class="btn ghost sm" data-act="st" data-id="${s.id}">Passer à « ${nx[s.statut]} »</button>` : ''}</div>`; }).join('') : `<div class="card muted">Aucun signalement.</div>`) +
+  `<h3 class="sec">Nouvelle intervention</h3><form id="f-int" class="card"><span class="lbl">Véhicule</span><select class="in" name="vehicule">${await vopts()}</select>
+   <span class="lbl">Travaux réalisés</span><textarea class="in" name="travaux" required placeholder="ex. Changement plaquettes AR"></textarea><button class="btn sm" type="submit">Enregistrer l'intervention</button></form>` +
+  (IV.length ? `<h3 class="sec">Dernières interventions</h3><div class="card">${IV.map(x => `<div class="row"><span>${esc(x.vehicule)}<br><small class="muted">${esc(x.travaux)}</small></span><small style="white-space:nowrap">${fshort(x.date)}</small></div>`).join('')}</div>` : '');
+};
+
+// --- Pleins (gérant) ---
+V.pleins = async () => {
+  const m = S.param.pm || today().slice(0, 7); top('Pleins cuve', m, true);
+  const P = (await St.all('pleins')).filter(p => p.date.startsWith(m)).reverse(), us = await St.users();
+  const tot = P.reduce((a, p) => a + num(p.litres), 0), byV = {};
+  P.forEach(p => byV[p.vehicule] = (byV[p.vehicule] || 0) + num(p.litres));
+  return `<input class="in" type="month" id="pm" value="${m}"><div class="kpis" style="margin-top:12px"><div class="kpi"><b>${Math.round(tot)} L</b><span>sortis de la cuve</span></div><div class="kpi"><b>${P.length}</b><span>pleins</span></div></div>
+  ${Object.keys(byV).length ? `<div class="card"><h3 style="font-size:16px">Par véhicule</h3>${Object.entries(byV).sort((a, b) => b[1] - a[1]).map(([v, l]) => `<div class="row"><span>${esc(v)}</span><b>${Math.round(l)} L</b></div>`).join('')}</div>` : ''}
+  <div class="card">${P.length ? P.map(p => { const u = us.find(x => x.id === p.uid); return `<div class="row"><span><b>${esc(p.vehicule)}</b><br><small class="muted">${fshort(p.date)} ${p.heure} · ${esc(u ? u.nom : '?')} · ${p.km} km</small></span><b>${p.litres} L</b></div>`; }).join('') : '<span class="muted">Aucun plein ce mois-ci.</span>'}</div>`;
+};
+
+// --- Parc (gérant) ---
+V.parc = async () => {
+  top('Parc véhicules', 'Remplace les noms par les immatriculations', true);
+  const P = await St.all('parc');
+  return `<p class="muted" style="margin-top:0">Ces noms apparaissent dans les listes des chauffeurs et de l'atelier.</p><div class="card">${P.map(v => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0"><input class="in" data-veh="${v.id}" value="${esc(v.nom)}" aria-label="Nom du véhicule"><button class="tb" style="background:var(--bg);color:var(--warn)" data-act="delveh" data-id="${v.id}" aria-label="Supprimer">✕</button></div>`).join('')}</div>
+  <button class="btn ghost" data-act="addveh">+ Ajouter un véhicule</button>`;
+};
+
+// --- Tarifs ---
+V.tarifs = async () => {
+  top('Tarifs', 'Prix HT, saisis une seule fois', true);
+  const t = await St.tarifs();
+  const line = (k, label, unit) => `<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><span style="flex:1">${esc(label)}</span><input class="in" type="number" inputmode="decimal" min="0" step="0.01" data-tar="${esc(k)}" value="${t[k] ?? ''}" placeholder="0" style="width:100px;flex:none;text-align:right" aria-label="Prix ${esc(label)}"><span class="muted" style="width:62px;flex:none;font-size:13px">€ ${unit}</span></div>`;
+  let h = `<p class="muted" style="margin-top:0">Les prix ne sont gardés que dans l'appli, jamais dans le code public.</p>`;
+  for (const s of C.forfaitSites) h += `<div class="card"><h3 style="font-size:17px">${s}</h3>${C.sites[s].map(x => /^Livreur/.test(x) ? line('C|Montpellier|' + x, x, '/ client') : line(tk(s, x), x, '/ jour')).join('')}</div>`;
+  h += `<div class="card"><h3 style="font-size:17px">NAGA</h3>${line('C|NAGA', 'Livreur 11 à 19', '/ client')}</div>`;
+  h += `<div class="card"><h3 style="font-size:17px">Coût des sous-traitants</h3>${C.sousTraitants.filter(x => x !== 'Dream Team').map(x => line('S|' + x, x, '/ point')).join('')}</div>`;
+  return h;
+};
+
+// --- Chiffre d'affaires ---
+V.ca = async () => {
+  const seg = S.param.cas || 'jour'; top("Chiffre d'affaires", 'Hors taxes', true);
+  const tabs = `<div class="seg"><button class="${seg === 'jour' ? 'on' : ''}" data-act="cas" data-s="jour">Jour</button><button class="${seg === 'mois' ? 'on' : ''}" data-act="cas" data-s="mois">Mois</button></div>`;
+  const t = await St.tarifs(); const warn = Object.keys(t).length ? '' : `<div class="card" style="background:#fff4d6;color:#7a4b00">Les tarifs ne sont pas encore saisis : <button class="tb" style="background:#fff;color:#7a4b00" data-go="tarifs">Saisir les tarifs</button></div>`;
+  if (seg === 'jour') {
+    const d = S.param.cadate || today(), c = await caJour(d), bySite = {};
+    c.forfaits.forEach(f => (bySite[f.site] = bySite[f.site] || []).push(f));
+    return tabs + warn + `<input class="in" type="date" id="cadate" value="${d}"><div class="card" style="text-align:center;margin-top:12px"><span class="lbl">Chiffre d'affaires</span><div class="big">${eur(c.ca)}</div>
+    <div class="row"><span>Coût sous-traitance</span><b style="color:var(--warn)">- ${eur(c.cout)}</b></div><div class="row"><span>Marge</span><b style="color:var(--ok)">${eur(c.marge)}</b></div></div>
+    ${Object.entries(bySite).map(([s, L]) => `<div class="card"><h3 style="font-size:16px">${s} · forfaits</h3>${L.map(f => `<div class="row"><span>${esc(f.tour)}</span><b>${eur(f.v)}</b></div>`).join('')}</div>`).join('')}
+    ${c.cr.length ? `<div class="card"><h3 style="font-size:16px">Au client livré</h3>${c.cr.map(r => `<div class="row"><span>${esc(r.site)} ${esc(r.tour)} · ${r.livres} livrés${r.k ? `<br><small class="muted">${esc(r.st)} · coût ${eur(r.k)} · marge ${eur(r.v - r.k)}</small>` : ''}</span><b>${eur(r.v)}</b></div>`).join('')}</div>` : ''}
+    ${!c.forfaits.length && !c.cr.length ? `<div class="card muted">Rien pour ce jour : planning non validé et aucun compte rendu.</div>` : ''}`;
+  }
+  const m = S.param.cam || today().slice(0, 7), [y, mo] = m.split('-').map(Number), last = new Date(y, mo, 0).getDate(), days = [];
+  for (let i = 1; i <= last; i++) { const d = m + '-' + pad(i); if (d > today()) break; days.push([d, await caJour(d)]); }
+  const tot = days.reduce((a, [, c]) => a + c.ca, 0), co = days.reduce((a, [, c]) => a + c.cout, 0), mx = Math.max(1, ...days.map(([, c]) => c.ca));
+  const fo = days.reduce((a, [, c]) => a + c.forfaits.reduce((x, f) => x + f.v, 0), 0);
+  return tabs + warn + `<input class="in" type="month" id="cam" value="${m}"><div class="kpis" style="margin-top:12px"><div class="kpi"><b>${eur(tot)}</b><span>chiffre d'affaires</span></div><div class="kpi"><b style="color:var(--ok)">${eur(tot - co)}</b><span>marge</span></div></div>
+  <div class="card"><div class="row" style="padding-top:0"><span>Forfaits (Boulanger)</span><b>${eur(fo)}</b></div><div class="row"><span>Au client livré</span><b>${eur(tot - fo)}</b></div><div class="row"><span>Sous-traitance</span><b style="color:var(--warn)">- ${eur(co)}</b></div></div>
+  <div class="card"><h3 style="font-size:16px;margin-bottom:8px">Jour par jour</h3>${days.map(([d, c]) => `<div style="display:grid;grid-template-columns:70px 1fr 84px;gap:8px;align-items:center;margin:5px 0;font-size:14px"><span>${fshort(d)}</span><span class="bar"><span style="width:${c.ca / mx * 100}%"></span></span><b style="text-align:right;white-space:nowrap">${c.ca ? eur(c.ca) : '-'}</b></div>`).join('')}</div>`;
+};
+
+// --- Tableau de bord ---
+V.tdb = async () => {
+  top('Tableau de bord', fdate(today()), true);
+  const us = (await St.users()).filter(u => u.role !== 'gerant'), P = (await St.all('pointages')).filter(p => p.date === today());
+  const c = await caJour(today()), open = (await St.all('signalements')).filter(s => s.statut !== 'Réparé');
+  const cr = (await St.all('comptesRendus')).filter(x => x.date === today()), absents = us.filter(u => !P.find(p => p.uid === u.id && p.arr));
+  return `<button class="card" data-go="ca" style="width:100%;text-align:left;cursor:pointer;color:var(--ink);display:block"><span class="lbl">Chiffre d'affaires du jour (HT)</span><b style="font:800 30px Archivo,sans-serif;color:var(--blue)">${eur(c.ca)}</b> <span style="color:var(--ok);font-weight:600">marge ${eur(c.marge)}</span></button>
+  <div class="kpis"><button class="kpi" data-go="pointage" style="border:0;text-align:left;color:inherit;cursor:pointer"><b>${us.length - absents.length} / ${us.length}</b><span>salariés pointés</span></button><button class="kpi" data-go="cr" style="border:0;text-align:left;color:inherit;cursor:pointer"><b>${cr.length}</b><span>comptes rendus</span></button>
+  <div class="kpi"><b>${eur(cr.reduce((a, x) => a + num(x.encaisse), 0))}</b><span>encaissé</span></div><button class="kpi" data-go="atelier" style="border:0;text-align:left;color:inherit;cursor:pointer"><b style="color:var(--warn)">${open.length}</b><span>signalement(s) ouvert(s)</span></button></div>
+  ${absents.length ? `<div class="card"><h3 style="font-size:16px">Pas encore pointés</h3>${absents.slice(0, 12).map(u => `<div class="row"><span>${esc(u.nom)}</span><span class="pill p-w">${RN[u.role]}</span></div>`).join('')}${absents.length > 12 ? `<p class="muted">et ${absents.length - 12} autres</p>` : ''}</div>` : ''}`;
+};
+
+// --- Salariés ---
+V.salaries = async () => {
+  top('Salariés', 'Comptes et profils', true);
+  const us = await St.users();
+  return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : ''}</p>` +
+  ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><small class="muted">Identifiant : ${esc(u.login)}</small></div>`).join('')}</div>`).join('');
+};
+
+// --- Bulletins ---
+V.bulletins = async () => {
+  top('Bulletins', isG() ? 'Dépôt des bulletins' : 'Mes bulletins', true);
+  return `<div class="card" style="text-align:center">${I.doc.replace('<svg', '<svg style="width:48px;height:48px;color:var(--blue)"')}<h3 style="margin:10px 0 6px">Bientôt disponible</h3><p class="muted">L'espace bulletins sera ouvert avec la base sécurisée (Supabase) : chaque salarié verra uniquement ses propres bulletins.</p></div>`;
+};
+
+// ---------- rendu ----------
+async function render() {
+  const v = !S.me ? (S.loginUser ? 'pin' : 'login') : S.view;
+  $('main').innerHTML = await (V[v] || V.home)();
+  window.scrollTo(0, 0);
+}
+const go = v => { S.view = v; S.param = { pdate: S.param.pdate }; render(); };
+
+function compress(file) {
+  return new Promise(res => { const r = new FileReader(); r.onload = () => { const img = new Image(); img.onload = () => {
+    const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', .6)); }; img.onerror = () => res(null); img.src = r.result; }; r.readAsDataURL(file); });
+}
+
+async function login(u) { S.me = u; S.loginUser = null; S.pin = ''; try { localStorage.setItem('mdt.session', u.id); } catch (e) {} go('home'); }
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-go],[data-act]'); if (!b) return;
+  if (b.dataset.go) return go(b.dataset.go);
+  const a = b.dataset.act, id = b.dataset.id;
+  if (a === 'logout') { S.me = null; S.loginUser = null; try { localStorage.removeItem('mdt.session'); } catch (e) {} return render(); }
+  if (a === 'cancelpin') { S.loginUser = null; S.pin = ''; return render(); }
+  if (a === 'pd') { const d = b.dataset.d; S.pin = d === '⌫' ? S.pin.slice(0, -1) : (S.pin + d).slice(0, 6); if (S.pin.length === 6) { if (C.modeTest) return login(S.loginUser); } return render(); }
+  if (a === 'arr') { await St.add('pointages', { uid: S.me.id, date: today(), arr: hm() }); toast('Arrivée enregistrée à ' + hm()); return render(); }
+  if (a === 'dep') { const p = { dep: hm() }; if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
+  if (a === 'puser') { S.param.puser = id; return render(); }
+  if (a === 'pback') { delete S.param.puser; return render(); }
+  if (a === 'export') return exportMois();
+  if (a === 'valid') { const D = S.param.draft.map(r => r.site === 'Repos' ? { ...r, tour: '', binome: '' } : r); await St.setPlanning(S.param.draftDate, D, true); toast('Planning validé et envoyé'); return render(); }
+  if (a === 'crsite') { S.param.crsite = b.dataset.s; return render(); }
+  if (a === 'vseg') { S.param.vseg = b.dataset.s; return render(); }
+  if (a === 'aseg') { S.param.aseg = b.dataset.s; return render(); }
+  if (a === 'cas') { S.param.cas = b.dataset.s; return render(); }
+  if (a === 'st') { const s = (await St.all('signalements')).find(x => x.id === id); await St.update('signalements', id, { statut: s.statut === 'À traiter' ? 'Pris en charge' : 'Réparé' }); return render(); }
+  if (a === 'addveh') { await St.add('parc', { nom: 'Nouveau véhicule', cat: '' }); return render(); }
+  if (a === 'delveh') { if (confirm('Supprimer ce véhicule de la liste ?')) { await St.remove('parc', id); render(); } return; }
+});
+
+document.addEventListener('change', async e => {
+  const t = e.target, d = t.dataset;
+  if (t.id === 'pdate') { S.param.pdate = t.value; delete S.param.puser; return render(); }
+  if (t.id === 'sdate') { S.param.sdate = t.value; return render(); }
+  if (t.id === 'cadate') { S.param.cadate = t.value; return render(); }
+  if (t.id === 'cam') { S.param.cam = t.value; return render(); }
+  if (t.id === 'pm') { S.param.pm = t.value; return render(); }
+  if (d.site != null) { const r = S.param.draft[+d.site]; r.site = t.value; r.tour = t.value === 'Repos' ? '' : C.sites[t.value][0]; return render(); }
+  if (d.f) { S.param.draft[+d.k][d.f] = t.value; return; }
+  if (d.tar != null) { await St.setTarif(d.tar, t.value === '' ? undefined : num(t.value)); return toast('Prix enregistré'); }
+  if (d.veh) { await St.update('parc', d.veh, { nom: t.value.trim() || 'Sans nom' }); return toast('Véhicule renommé'); }
+  if (d.uname) { await St.updateUser(d.uname, { nom: t.value.trim() || 'Sans nom' }); return toast('Nom enregistré'); }
+});
+
+document.addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, F = Object.fromEntries(new FormData(f));
+  if (f.id === 'f-login') {
+    const u = (await St.users()).find(x => x.login.toLowerCase() === $('uid').value.trim().toLowerCase());
+    if (!u) { $('err').textContent = 'Identifiant inconnu'; return; } S.loginUser = u; S.pin = ''; return render();
+  }
+  if (f.id === 'f-cr') {
+    await St.add('comptesRendus', { uid: S.me.id, date: today(), site: S.param.crsite || 'NAGA', tour: F.tour, st: F.st, livres: +F.livres || 0, absents: +F.absents || 0, refuses: +F.refuses || 0, encaisse: num(F.encaisse) });
+    toast('Compte rendu envoyé'); return isG() ? render() : go('home');
+  }
+  if (f.id === 'f-plein') { await St.add('pleins', { uid: S.me.id, date: today(), heure: hm(), vehicule: F.vehicule, litres: num(F.litres), km: +F.km || 0 }); toast('Plein enregistré'); return go('home'); }
+  if (f.id === 'f-sig') {
+    const file = $('photo').files[0], photo = file ? await compress(file) : null;
+    await St.add('signalements', { uid: S.me.id, date: today(), heure: hm(), vehicule: F.vehicule, type: F.type, desc: F.desc.trim(), photo, statut: 'À traiter' });
+    toast("Signalement envoyé à l'atelier"); return go('home');
+  }
+  if (f.id === 'f-int') { await St.add('interventions', { uid: S.me.id, date: today(), vehicule: F.vehicule, travaux: F.travaux.trim() }); toast('Intervention enregistrée'); return render(); }
+});
+
+async function exportMois() {
+  const m = (S.param.pdate || today()).slice(0, 7), us = await St.users(), P = (await St.all('pointages')).filter(p => p.date.startsWith(m)).sort((a, b) => a.date.localeCompare(b.date));
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [['Date', 'Salarié', 'Profil', 'Arrivée', 'Départ', 'Durée', 'Référence', 'Produits'].map(q).join(';')];
+  P.forEach(p => { const u = us.find(x => x.id === p.uid) || {}; lines.push([p.date, u.nom, RN[u.role], p.arr, p.dep, p.arr && p.dep ? dur(mins(p.arr, p.dep)) : '', p.ref, p.nb].map(q).join(';')); });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'pointage-' + m + '.csv'; a.click();
+}
+
+// démarrage
+(async () => {
+  if (C.modeTest) $('testbar').hidden = false;
+  let sid = null; try { sid = localStorage.getItem('mdt.session'); } catch (e) {}
+  const u = sid && (await St.users()).find(x => x.id === sid); if (u) S.me = u;
+  render();
+})();
+})();

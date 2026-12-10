@@ -1,0 +1,51 @@
+// Mon Dream Team — couche de données
+// Mode test : tout est gardé dans ce navigateur (localStorage).
+// Pour passer sur Supabase, on remplace l'intérieur de ces fonctions
+// sans toucher aux écrans : elles sont déjà asynchrones.
+
+(function () {
+  const KEY = 'mdt.v1';
+  const C = window.MDT_CONFIG;
+
+  function blank() {
+    const parc = [];
+    C.parc.forEach(([cat, n]) => { for (let i = 1; i <= n; i++) parc.push({ id: uid(), nom: cat + ' ' + i, cat }); });
+    return {
+      users: C.comptesTest.map(u => ({ ...u })),
+      pointages: [],      // {id, uid, date, arr, dep, ref, nb}
+      planning: {},       // date -> [{uid, site, tour, heure, binome}]
+      planValide: {},     // date -> true
+      comptesRendus: [],  // {id, uid, date, site, tour, st, livres, absents, refuses, encaisse}
+      pleins: [],         // {id, uid, date, heure, vehicule, litres, km}
+      signalements: [],   // {id, uid, date, heure, vehicule, type, desc, photo, statut}
+      interventions: [],  // {id, uid, date, vehicule, travaux, signalementId}
+      parc,
+      tarifs: {}          // clé -> prix HT
+    };
+  }
+  function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
+
+  let db;
+  try { db = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch (e) { db = blank(); }
+  const save = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(db)); return true; }
+    catch (e) { alert("Mémoire du téléphone pleine : supprime des photos ou réinitialise le mode test."); return false; }
+  };
+
+  const list = name => db[name];
+  window.Store = {
+    uid,
+    async users() { return db.users; },
+    async updateUser(id, patch) { Object.assign(db.users.find(u => u.id === id), patch); save(); },
+    async all(name) { return list(name); },
+    async add(name, obj) { const o = { id: uid(), ...obj }; list(name).push(o); save(); return o; },
+    async update(name, id, patch) { const o = list(name).find(x => x.id === id); if (o) Object.assign(o, patch); save(); return o; },
+    async remove(name, id) { db[name] = list(name).filter(x => x.id !== id); save(); },
+    async planning(date) { return db.planning[date] || []; },
+    async setPlanning(date, rows, valide) { db.planning[date] = rows; if (valide) db.planValide[date] = true; save(); },
+    async planValide(date) { return !!db.planValide[date]; },
+    async tarifs() { return db.tarifs; },
+    async setTarif(k, v) { db.tarifs[k] = v; save(); },
+    async reset() { db = blank(); save(); }
+  };
+})();
