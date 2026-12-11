@@ -36,10 +36,10 @@ const MODS = {
 };
 const ROLES = {
   chauffeur: ['pointage', 'planning', 'cr', 'vehicule', 'bulletins'],
-  preparateur: ['pointage', 'bulletins'],
+  preparateur: ['pointage', 'planning', 'bulletins'],
   atelier: ['atelier', 'bulletins'],
-  gerant_salaries: ['tdb', 'pointage', 'saisie', 'ca', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc'],
-  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'pointage', 'saisie', 'ca', 'cr', 'tarifs', 'salaries', 'bulletins']
+  gerant_salaries: ['tdb', 'pointage', 'saisie', 'ca', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc', 'planning'],
+  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'pointage', 'saisie', 'ca', 'cr', 'tarifs', 'salaries', 'bulletins', 'planning']
 };
 const RN = { chauffeur: 'Chauffeur', preparateur: 'Préparateur', atelier: 'Atelier', gerant: 'Gérant' };
 
@@ -97,9 +97,9 @@ V.pin = async () => {
 V.home = async () => {
   top();
   const sig = (await St.all('signalements')).filter(s => s.statut !== 'Réparé').length, B = {};
-  if (S.me.role === 'chauffeur') B.planning = await planNonVus(S.me.id);
+  B.planning = await planNonVus(S.me.id);
   if (S.me.role === 'atelier' || isG()) B.atelier = sig;
-  if (isG()) { const d = addDays(today(), 1); if (await St.planValide(d)) { const ch = (await St.users()).filter(u => u.role === 'chauffeur'), P = await St.planning(d), vus = await St.vus(d); B.saisie = ch.filter(u => { const v = vus[u.id]; return !v || v.sig !== sigOf(P.find(x => x.chauffeurs.includes(u.id)), u.id); }).length; } }
+  if (isG()) { const d = addDays(today(), 1); if (await St.planValide(d)) { const P = await St.planning(d), pl = new Set(P.flatMap(r => r.chauffeurs)), ch = (await St.users()).filter(u => u.role === 'chauffeur' || pl.has(u.id)), vus = await St.vus(d); B.saisie = ch.filter(u => { const v = vus[u.id]; return !v || v.sig !== sigOf(P.find(x => x.chauffeurs.includes(u.id)), u.id); }).length; } }
   const tot = Object.values(B).reduce((a, b) => a + b, 0);
   try { if (navigator.setAppBadge) tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge(); } catch (e) {}
   return `<h2 style="font-size:26px;margin:2px 0">Bonjour ${esc(S.me.nom.split(' ')[0])}</h2><p class="muted" style="margin:0 0 16px">${RN[S.me.role]}</p>
@@ -107,16 +107,25 @@ V.home = async () => {
 };
 
 // --- Pointage salarié ---
+const mapLink = p => p ? `<a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener" style="color:var(--blue)">voir sur la carte</a>` : '';
+function position() { // position GPS au moment du pointage (null si refusée ou indisponible)
+  return new Promise(res => { if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(p => res({ lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5), acc: Math.round(p.coords.accuracy) }), () => res(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }); });
+}
 V.pointage = async () => {
   if (isG()) return V.pointageEquipe();
   top('Pointage', fdate(today()), true);
   const p = (await St.all('pointages')).find(x => x.uid === S.me.id && x.date === today()) || {};
   const prep = S.me.role === 'preparateur';
   let h = `<div class="card" style="text-align:center"><span class="lbl">Heure actuelle</span><div class="big">${hm()}</div>
-  <div class="row"><span>Arrivée</span><b>${p.arr || '-'}</b></div><div class="row"><span>Départ</span><b>${p.dep || '-'}</b></div>${p.ref ? `<div class="row"><span>${esc(p.ref)}</span><b>${p.nb} produits</b></div>` : ''}</div>`;
-  if (!p.arr) h += `<button class="btn" data-act="arr">Je pointe mon arrivée</button>`;
-  else if (!p.dep) h += (prep ? `<div class="card"><span class="lbl">Référence</span><select class="in" id="ref">${C.references.map(r => `<option>${r}</option>`).join('')}</select><span class="lbl">Nombre de produits faits</span><input class="in" id="nb" type="number" inputmode="numeric" min="0" value="0"></div>` : '') + `<button class="btn alt" data-act="dep" data-id="${p.id}">Je pointe mon départ</button>`;
+  <div class="row"><span>Arrivée</span><b>${p.arr || '-'}${p.arr ? `<br><small class="muted">${p.arrPos ? '📍 position enregistrée' : 'sans position'}</small>` : ''}</b></div><div class="row"><span>Départ</span><b>${p.dep || '-'}${p.dep ? `<br><small class="muted">${p.depPos ? '📍 position enregistrée' : 'sans position'}</small>` : ''}</b></div>
+  ${p.ref ? `<div class="row"><span>${esc(p.ref)}</span><b>${p.nb} produits</b></div>` : ''}${p.charnieres ? `<div class="row"><span>Charnières effectuées</span><b>${p.charnieres}</b></div>` : ''}</div>`;
+  if (!p.arr) h += `<button class="btn" data-act="arr">Je pointe mon arrivée</button><p class="muted" style="text-align:center">Ta position est enregistrée au moment du pointage.</p>`;
+  else if (!p.dep) h += `<div class="card">${prep ? `<span class="lbl">Référence</span><select class="in" id="ref">${C.references.map(r => `<option>${r}</option>`).join('')}</select><span class="lbl">Nombre de produits faits</span><input class="in" id="nb" type="number" inputmode="numeric" min="0" value="0">` : ''}
+    <span class="lbl">Nombre de charnières effectuées (si besoin)</span><input class="in" id="nch" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+    <button class="btn alt" data-act="dep" data-id="${p.id}">Je pointe mon départ</button>`;
   else h += `<div class="card" style="text-align:center"><span class="pill p-ok">Journée terminée · ${dur(mins(p.arr, p.dep))}</span></div>`;
+  if (p.arr) h += `<div class="card"><span class="lbl">Photo (en cas de besoin)</span>${p.photo ? `<img class="photo" src="${p.photo}" alt="Photo du pointage">` : ''}<input class="in" type="file" accept="image/*" capture="environment" id="pphoto" data-pid="${p.id}"></div>`;
   return h;
 };
 
@@ -130,7 +139,7 @@ V.pointageEquipe = async () => {
   return `<input class="in" type="date" id="pdate" value="${date}" max="${today()}">
   <div class="kpis" style="margin-top:12px"><div class="kpi"><b>${pres} / ${us.length}</b><span>arrivés</span></div><div class="kpi"><b>${fin}</b><span>partis</span></div>
   <div class="kpi"><b style="color:var(--warn)">${us.length - pres}</b><span>pas pointé</span></div><div class="kpi"><b>${prod}</b><span>produits faits</span></div></div>
-  <div class="card">${us.map(u => { const p = P.find(x => x.uid === u.id) || {}; return `<button class="row" data-act="puser" data-id="${u.id}"><span><b>${esc(u.nom)}</b><br><small class="muted">${RN[u.role]}${p.ref ? ' · ' + esc(p.ref) + ' : ' + p.nb + ' produits' : ''}</small></span>
+  <div class="card">${us.map(u => { const p = P.find(x => x.uid === u.id) || {}; return `<button class="row" data-act="puser" data-id="${u.id}"><span><b>${esc(u.nom)}</b><br><small class="muted">${RN[u.role]}${p.ref ? ' · ' + esc(p.ref) + ' : ' + p.nb + ' produits' : ''}${p.charnieres ? ' · ' + p.charnieres + ' charnière(s)' : ''}${p.photo ? ' · 📷' : ''}${p.arrPos ? ' · 📍' : ''}</small></span>
    <span style="text-align:right;white-space:nowrap">${!p.arr ? '<span class="pill p-r">Pas pointé</span>' : p.arr + ' → ' + (p.dep || '<span class="pill p-w">en poste</span>') + (p.dep ? `<br><small class="muted">${dur(mins(p.arr, p.dep))}</small>` : '')}</span></button>`; }).join('')}</div>
   <button class="btn ghost" data-act="export">Exporter le mois (tableur)</button>`;
 };
@@ -140,7 +149,7 @@ V.pointageDetail = async () => {
   const days = Array.from({ length: 14 }, (_, i) => addDays(S.param.pdate || today(), -i));
   let tot = 0, nbj = 0;
   const rows = days.map(d => { const p = P.find(x => x.date === d) || {}; if (p.arr) nbj++; if (p.arr && p.dep) tot += mins(p.arr, p.dep);
-    return `<div class="row"><span><b>${fshort(d)}</b>${p.ref ? `<br><small class="muted">${esc(p.ref)} : ${p.nb} produits</small>` : ''}</span><span style="text-align:right;white-space:nowrap">${!p.arr ? '<span class="muted">-</span>' : p.arr + ' → ' + (p.dep || 'en poste') + (p.dep ? `<br><small class="muted">${dur(mins(p.arr, p.dep))}</small>` : '')}</span></div>`; }).join('');
+    return `<div class="row"><span><b>${fshort(d)}</b>${p.ref ? `<br><small class="muted">${esc(p.ref)} : ${p.nb} produits</small>` : ''}${p.charnieres ? `<br><small class="muted">${p.charnieres} charnière(s)</small>` : ''}${p.arrPos ? `<br><small class="muted">Arrivée : ${mapLink(p.arrPos)}</small>` : ''}${p.depPos ? `<br><small class="muted">Départ : ${mapLink(p.depPos)}</small>` : ''}${p.photo ? `<br><img class="photo" style="max-width:160px" src="${p.photo}" alt="Photo">` : ''}</span><span style="text-align:right;white-space:nowrap">${!p.arr ? '<span class="muted">-</span>' : p.arr + ' → ' + (p.dep || 'en poste') + (p.dep ? `<br><small class="muted">${dur(mins(p.arr, p.dep))}</small>` : '')}</span></div>`; }).join('');
   return `<div class="kpis"><div class="kpi"><b>${dur(tot)}</b><span>travaillées</span></div><div class="kpi"><b>${nbj}</b><span>jours pointés</span></div></div><div class="card">${rows}</div>
   <button class="btn ghost" data-act="pback">← Toute l'équipe</button>`;
 };
@@ -153,6 +162,7 @@ async function planNonVus(uid) { // nombre de jours (aujourd'hui, demain) avec u
   for (const d of [today(), addDays(today(), 1)]) {
     if (!(await St.planValide(d))) continue;
     const r = (await St.planning(d)).find(x => x.chauffeurs.includes(uid)), v = (await St.vus(d))[uid];
+    if (!r && S.me.role !== 'chauffeur') continue; // préparateur ou gérant non placé : rien à confirmer
     if (!v || v.sig !== sigOf(r, uid)) n++;
   }
   return n;
@@ -180,9 +190,9 @@ const HOURS = (() => { const a = []; for (let h = 3; h <= 12; h++) { a.push(pad(
 V.saisie = async () => {
   const date = S.param.sdate || addDays(today(), 1), site = S.param.ssite || Object.keys(C.sites)[0];
   top('Planning', fdate(date), true);
-  const ch = (await St.users()).filter(u => u.role === 'chauffeur'), ok = await St.planValide(date);
+  const all = (await St.users()).filter(u => u.role !== 'atelier'), ch = all.filter(u => u.role === 'chauffeur'), ok = await St.planValide(date);
   if (!S.param.draft || S.param.draftDate !== date) { S.param.draftDate = date; S.param.draft = JSON.parse(JSON.stringify(await St.planning(date))); }
-  const D = S.param.draft, nom = id => (ch.find(u => u.id === id) || {}).nom || '?';
+  const D = S.param.draft, nom = id => (all.find(u => u.id === id) || {}).nom || '?';
   const where = id => D.find(r => r.chauffeurs.includes(id));
   const placed = new Set(D.flatMap(r => r.chauffeurs));
   let h = `<input class="in" type="date" id="sdate" value="${date}">
@@ -193,19 +203,23 @@ V.saisie = async () => {
     const r = D.find(x => x.site === site && x.tour === t);
     if (ed === t) {
       const chk = (r, i) => `<label style="display:flex;gap:10px;align-items:center;margin-top:8px;min-height:40px;cursor:pointer"><input type="checkbox" id="cc${i}" style="width:22px;height:22px"${r && r.chauffeurs[i] && (r.charniere || []).includes(r.chauffeurs[i]) ? ' checked' : ''}> Fait la charnière avant la tournée</label>`;
-      const opt = (sel, i) => `<select class="in" id="ch${i}" aria-label="${i ? 'Binôme' : 'Chauffeur'}"><option value="">${i ? 'Pas de binôme' : 'Choisir un chauffeur'}</option>${ch.map(u => { const w = where(u.id), busy = w && !(w.site === site && w.tour === t); return `<option value="${u.id}"${u.id === sel ? ' selected' : ''}>${esc(u.nom)}${busy ? ' (déjà sur ' + esc(w.site + ' ' + w.tour) + ')' : ''}</option>`; }).join('')}</select>`;
+      const o = (u, sel) => { const w = where(u.id), busy = w && !(w.site === site && w.tour === t); return `<option value="${u.id}"${u.id === sel ? ' selected' : ''}>${esc(u.nom)}${busy ? ' (déjà sur ' + esc(w.site + ' ' + w.tour) + ')' : ''}</option>`; };
+      const opt = (sel, i) => `<select class="in" id="ch${i}" aria-label="${i ? 'Binôme' : 'Chauffeur'}"><option value="">${i ? 'Pas de binôme' : 'Choisir un salarié'}</option>${[['chauffeur', 'Chauffeurs'], ['preparateur', 'Préparateurs'], ['gerant', 'Gérants']].map(([ro, lb]) => `<optgroup label="${lb}">${all.filter(u => u.role === ro).map(u => o(u, sel)).join('')}</optgroup>`).join('')}</select>`;
       return `<div class="card" style="border:2px solid var(--blue)"><b style="font-size:18px">${esc(t)}</b><span class="lbl">Heure</span><select class="in" id="eh">${HOURS.map(x => `<option${x === (r ? r.heure : '06:00') ? ' selected' : ''}>${x}</option>`).join('')}</select>
       ${C.quaiSites.includes(site) ? `<div class="g2"><span><span class="lbl">N° de quai</span><input class="in" id="equai" inputmode="numeric" value="${esc(r && r.quai || '')}" placeholder="ex. 12"></span><span><span class="lbl">N° de tournée</span><input class="in" id="enum" inputmode="numeric" value="${esc(r && r.num || '')}" placeholder="ex. 4521"></span></div>` : ''}
+      <span class="lbl">Tournée faite par</span><select class="in" id="est">${C.sousTraitants.map(x => `<option value="${x}"${x === ((r && r.st) || 'Dream Team') ? ' selected' : ''}>${x === 'Dream Team' ? 'Dream Team (nos salariés)' : 'Sous-traitant : ' + x}</option>`).join('')}</select>
+      <p class="muted" style="margin:4px 0 0">Pour un sous-traitant, laisse le chauffeur vide.</p>
       <span class="lbl">Chauffeur</span>${opt(r && r.chauffeurs[0], 0)}${chk(r, 0)}<span class="lbl">Binôme</span>${opt(r && r.chauffeurs[1], 1)}${chk(r, 1)}
       <span class="lbl">Heure de début de la charnière (si charnière)</span><select class="in" id="ehc"><option value="">Non précisée</option>${HOURS.map(x => `<option${r && x === r.heureCharniere ? ' selected' : ''}>${x}</option>`).join('')}</select>
       <div class="g2"><button class="btn sm" data-act="esave" data-t="${esc(t)}">Enregistrer</button>${r ? `<button class="btn ghost sm" data-act="edel" data-t="${esc(t)}">Retirer</button>` : `<button class="btn ghost sm" data-act="ecancel">Annuler</button>`}</div></div>`;
     }
-    return `<button class="card row" style="width:100%;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px" data-act="edit" data-t="${esc(t)}"><span><b>${esc(t)}</b><br><small class="muted">${r ? r.chauffeurs.map(x => esc(nom(x)) + ((r.charniere || []).includes(x) ? ' (charnière)' : '')).join(' + ') + (r.quai ? ' · Quai ' + esc(r.quai) : '') + (r.num ? ' · N° ' + esc(r.num) : '') : 'Non attribuée'}</small></span>${r ? `<span class="pill p-b">${r.heure}</span>` : '<span class="pill p-w">À attribuer</span>'}</button>`;
+    return `<button class="card row" style="width:100%;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px" data-act="edit" data-t="${esc(t)}"><span><b>${esc(t)}</b><br><small class="muted">${r ? (r.st && r.st !== 'Dream Team' ? '<b>Sous-traitant ' + esc(r.st) + '</b>' + (r.chauffeurs.length ? ' · ' : '') : '') + r.chauffeurs.map(x => esc(nom(x)) + ((r.charniere || []).includes(x) ? ' (charnière)' : '')).join(' + ') + (r.quai ? ' · Quai ' + esc(r.quai) : '') + (r.num ? ' · N° ' + esc(r.num) : '') : 'Non attribuée'}</small></span>${r ? `<span class="pill p-b">${r.heure}</span>` : '<span class="pill p-w">À attribuer</span>'}</button>`;
   }).join('');
   const libres = ch.filter(u => !placed.has(u.id)), vus = await St.vus(date);
-  const vuTxt = ok ? ch.map(u => { const r = D.find(x => x.chauffeurs.includes(u.id)), v = vus[u.id]; return { u, st: !v ? 'non' : v.sig === sigOf(r, u.id) ? 'vu' : 'modif', h: v && v.h }; }) : [];
-  h += `<div class="card"><b>${placed.size} chauffeur(s) placé(s)</b><p class="muted" style="margin:4px 0 0">${libres.length ? 'En repos ou sans tournée : ' + libres.map(u => esc(u.nom)).join(', ') : 'Tous les chauffeurs ont une tournée.'}</p></div>
-  ${ok ? `<div class="card"><b>Lecture du planning : ${vuTxt.filter(x => x.st === 'vu').length} / ${ch.length} chauffeurs</b>${vuTxt.map(x => `<div class="row"><span>${esc(x.u.nom)}</span>${x.st === 'vu' ? `<span class="pill p-ok">✓ Vu à ${esc(x.h)}</span>` : x.st === 'modif' ? '<span class="pill p-w">Modifié, pas revu</span>' : '<span class="pill p-r">Pas encore vu</span>'}</div>`).join('')}</div>` : ''}
+  const suivis = all.filter(u => u.role === 'chauffeur' || placed.has(u.id));
+  const vuTxt = ok ? suivis.map(u => { const r = D.find(x => x.chauffeurs.includes(u.id)), v = vus[u.id]; return { u, st: !v ? 'non' : v.sig === sigOf(r, u.id) ? 'vu' : 'modif', h: v && v.h }; }) : [];
+  h += `<div class="card"><b>${placed.size} salarié(s) placé(s)</b><p class="muted" style="margin:4px 0 0">${libres.length ? 'En repos ou sans tournée : ' + libres.map(u => esc(u.nom)).join(', ') : 'Tous les chauffeurs ont une tournée.'}</p></div>
+  ${ok ? `<div class="card"><b>Lecture du planning : ${vuTxt.filter(x => x.st === 'vu').length} / ${suivis.length} salariés</b>${vuTxt.map(x => `<div class="row"><span>${esc(x.u.nom)}</span>${x.st === 'vu' ? `<span class="pill p-ok">✓ Vu à ${esc(x.h)}</span>` : x.st === 'modif' ? '<span class="pill p-w">Modifié, pas revu</span>' : '<span class="pill p-r">Pas encore vu</span>'}</div>`).join('')}</div>` : ''}
   <button class="btn" data-act="valid">Valider et envoyer aux chauffeurs</button>`;
   return h;
 };
@@ -382,8 +396,8 @@ document.addEventListener('click', async e => {
   if (a === 'logout') { S.me = null; S.loginUser = null; try { localStorage.removeItem('mdt.session'); } catch (e) {} return render(); }
   if (a === 'cancelpin') { S.loginUser = null; S.pin = ''; return render(); }
   if (a === 'pd') { const d = b.dataset.d; S.pin = d === '⌫' ? S.pin.slice(0, -1) : (S.pin + d).slice(0, 6); if (S.pin.length === 6) { if (C.modeTest) return login(S.loginUser); } return render(); }
-  if (a === 'arr') { await St.add('pointages', { uid: S.me.id, date: today(), arr: hm() }); toast('Arrivée enregistrée à ' + hm()); return render(); }
-  if (a === 'dep') { const p = { dep: hm() }; if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
+  if (a === 'arr') { b.disabled = true; b.textContent = 'Enregistrement de la position…'; const h0 = hm(), pos = await position(); await St.add('pointages', { uid: S.me.id, date: today(), arr: h0, arrPos: pos }); toast('Arrivée enregistrée à ' + h0 + (pos ? '' : ' (sans position)')); return render(); }
+  if (a === 'dep') { const p = { dep: hm() }; if ($('nch') && $('nch').value !== '') p.charnieres = Math.max(0, parseInt($('nch').value) || 0); b.disabled = true; b.textContent = 'Enregistrement de la position…'; p.depPos = await position(); if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
   if (a === 'prenoms') {
     // identifiant = prénom (sans accent, en minuscules) ; si deux salariés ont le même prénom : prénom.initiale du nom
     const us = await St.users(), sl = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
@@ -417,11 +431,12 @@ document.addEventListener('click', async e => {
     let D = S.param.draft.filter(r => !(r.site === site && r.tour === t));
     if (a === 'esave') {
       const ids = [$('ch0').value, $('ch1').value].filter(Boolean).filter((x, i, A) => A.indexOf(x) === i);
-      if (!ids.length) { toast('Choisis au moins un chauffeur'); return; }
+      const stv = $('est').value;
+      if (!ids.length && stv === 'Dream Team') { toast('Choisis au moins un salarié ou un sous-traitant'); return; }
       const moved = D.filter(r => r.chauffeurs.some(x => ids.includes(x)));
       D = D.map(r => ({ ...r, chauffeurs: r.chauffeurs.filter(x => !ids.includes(x)) })).filter(r => r.chauffeurs.length);
       const ids0 = [$('ch0').value, $('ch1').value], charniere = ids0.filter((x, i) => x && $('cc' + i).checked);
-      D.push({ site, tour: t, heure: $('eh').value, chauffeurs: ids, charniere, heureCharniere: charniere.length ? $('ehc').value : '', quai: $('equai') ? $('equai').value.trim() : '', num: $('enum') ? $('enum').value.trim() : '' });
+      D.push({ site, tour: t, heure: $('eh').value, chauffeurs: ids, st: stv, charniere, heureCharniere: charniere.length ? $('ehc').value : '', quai: $('equai') ? $('equai').value.trim() : '', num: $('enum') ? $('enum').value.trim() : '' });
       if (moved.length) toast('Chauffeur déplacé de ' + moved.map(r => r.site + ' ' + r.tour).join(', '));
     }
     S.param.draft = D; delete S.param.edit; return render();
@@ -445,6 +460,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'cam') { S.param.cam = t.value; return render(); }
   if (t.id === 'pm') { S.param.pm = t.value; return render(); }
   if (d.tar != null) { await St.setTarif(d.tar, t.value === '' ? undefined : num(t.value)); return toast('Prix enregistré'); }
+  if (d.pid) { const f = t.files[0]; if (!f) return; const ph = await compress(f); await St.update('pointages', d.pid, { photo: ph }); toast('Photo enregistrée'); return render(); }
   if (d.vch != null) { await St.update('parc', d.vch, { chauffeur: t.value || null }); return toast(t.value ? 'Chauffeur attribué' : 'Attribution retirée'); }
   if (d.veh) { await St.update('parc', d.veh, { nom: t.value.trim() || 'Sans nom' }); return toast('Véhicule renommé'); }
   if (d.ulogin) {
@@ -481,8 +497,8 @@ document.addEventListener('submit', async e => {
 async function exportMois() {
   const m = (S.param.pdate || today()).slice(0, 7), us = await St.users(), P = (await St.all('pointages')).filter(p => p.date.startsWith(m)).sort((a, b) => a.date.localeCompare(b.date));
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const lines = [['Date', 'Salarié', 'Profil', 'Arrivée', 'Départ', 'Durée', 'Référence', 'Produits'].map(q).join(';')];
-  P.forEach(p => { const u = us.find(x => x.id === p.uid) || {}; lines.push([p.date, u.nom, RN[u.role], p.arr, p.dep, p.arr && p.dep ? dur(mins(p.arr, p.dep)) : '', p.ref, p.nb].map(q).join(';')); });
+  const lines = [['Date', 'Salarié', 'Profil', 'Arrivée', 'Départ', 'Durée', 'Référence', 'Produits', 'Charnières', 'Position arrivée', 'Position départ'].map(q).join(';')];
+  P.forEach(p => { const u = us.find(x => x.id === p.uid) || {}; lines.push([p.date, u.nom, RN[u.role], p.arr, p.dep, p.arr && p.dep ? dur(mins(p.arr, p.dep)) : '', p.ref, p.nb, p.charnieres, p.arrPos ? p.arrPos.lat + ',' + p.arrPos.lng : '', p.depPos ? p.depPos.lat + ',' + p.depPos.lng : ''].map(q).join(';')); });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'pointage-' + m + '.csv'; a.click();
 }
 
