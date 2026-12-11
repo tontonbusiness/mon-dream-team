@@ -348,6 +348,7 @@ V.salaries = async () => {
   top('Salariés', 'Comptes et profils', true);
   const us = await St.users();
   return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : ''}</p>` +
+  `<button class="btn ghost sm" style="margin:0 0 12px" data-act="prenoms">Identifiants = prénoms</button>` +
   (C.modeTest ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...} ou MDT-PARC {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
   ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="flex:none">Identifiant</small><input class="in" style="min-height:38px;padding:6px 10px" data-ulogin="${u.id}" value="${esc(u.login)}" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Identifiant de ${esc(u.nom)}"></div></div>`).join('')}</div>`).join('');
 };
@@ -383,6 +384,15 @@ document.addEventListener('click', async e => {
   if (a === 'pd') { const d = b.dataset.d; S.pin = d === '⌫' ? S.pin.slice(0, -1) : (S.pin + d).slice(0, 6); if (S.pin.length === 6) { if (C.modeTest) return login(S.loginUser); } return render(); }
   if (a === 'arr') { await St.add('pointages', { uid: S.me.id, date: today(), arr: hm() }); toast('Arrivée enregistrée à ' + hm()); return render(); }
   if (a === 'dep') { const p = { dep: hm() }; if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
+  if (a === 'prenoms') {
+    // identifiant = prénom (sans accent, en minuscules) ; si deux salariés ont le même prénom : prénom.initiale du nom
+    const us = await St.users(), sl = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+    const pre = u => sl(u.nom.split(' ')[0]), nomf = u => sl(u.nom.split(' ').slice(1).join(''));
+    const cnt = {}; us.forEach(u => cnt[pre(u)] = (cnt[pre(u)] || 0) + 1);
+    if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer : changer les ' + us.length + ' identifiants'; b.style.background = 'var(--orange)'; b.style.color = '#fff'; return; }
+    for (const u of us) await St.updateUser(u.id, { login: cnt[pre(u)] > 1 ? pre(u) + '.' + nomf(u).slice(0, 1) : pre(u) });
+    toast('Identifiants changés'); return render();
+  }
   if (a === 'import') {
     let cfg; try { cfg = JSON.parse($('cfg').value.trim().replace(/^MDT-(CONFIG|PARC)\s*/, '')); } catch (e) { return toast('Texte de configuration illisible'); }
     if (cfg && !cfg.users && Array.isArray(cfg.parc)) {

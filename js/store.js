@@ -25,7 +25,7 @@
     };
   }
   // parc : [[nom ou immatriculation, identifiant du chauffeur ou '']]
-  function parcFrom(parc, users) { return parc.map(([nom, login]) => { const u = login && (users.find(x => x.login === login) || users.find(x => x.login.split('.')[0] === login)); return { id: uid(), nom, cat: '', chauffeur: u ? u.id : null }; }); }
+  function parcFrom(parc, users) { return parc.map(([nom, login]) => { const u = login && (users.find(x => x.login === login) || users.find(x => x.login.split('.')[0] === login) || users.find(x => x.login === login.split('.')[0])); return { id: uid(), nom, cat: '', chauffeur: u ? u.id : null }; }); }
   function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
 
   let db;
