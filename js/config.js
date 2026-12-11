@@ -21,6 +21,7 @@ window.MDT_CONFIG = {
   sousTraitants: ['Dream Team', 'Logistique Pro', 'BGS', 'Toutterrain', 'STP'],
 
   references: ['F164', 'F166'],
+  heureCharniere: '05:00', // la charnière commence toujours à cette heure
   typesProblemes: ['Freins', 'Pneus', 'Éclairage', 'Hayon', 'Moteur', 'Carrosserie', 'Climatisation', 'Autre'],
 
   // Parc : noms provisoires, à remplacer par les immatriculations dans l'appli (rubrique Parc)
