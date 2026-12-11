@@ -32,8 +32,8 @@ window.MDT_CONFIG = {
   // Comptes de test (fictifs). Les vrais comptes seront créés dans Supabase.
   comptesTest: (() => {
     const c = [
-      { login: 'gerant.salaries', nom: 'Gérant salariés', role: 'gerant', focus: 'salaries' },
-      { login: 'gerant.parc', nom: 'Gérant parc', role: 'gerant', focus: 'parc' },
+      { login: 'nizar', nom: 'Nizar', role: 'gerant', focus: 'salaries' },
+      { login: 'issam', nom: 'Issam', role: 'gerant', focus: 'parc' },
       { login: 'mecanicien', nom: 'Mécanicien', role: 'atelier' }
     ];
     for (let i = 1; i <= 16; i++) c.push({ login: 'chauffeur' + i, nom: 'Chauffeur ' + i, role: 'chauffeur' });

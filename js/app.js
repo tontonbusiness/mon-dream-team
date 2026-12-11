@@ -84,7 +84,7 @@ V.login = async () => {
   return `<img class="logo-big" src="img/logo.png" alt=""><h2 style="text-align:center;font-size:24px">Mon Dream Team</h2>
   <form id="f-login"><span class="lbl">Identifiant</span><input class="in" id="uid" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="prénom.nom">
   <p id="err" style="color:var(--warn);font-size:14px;min-height:20px;margin:6px 0 0"></p><button class="btn" type="submit">Continuer</button></form>
-  ${C.modeTest && (await St.users()).some(u => u.login === 'chauffeur1') ? `<div class="card" style="margin-top:18px"><b>Comptes de test</b><p class="muted" style="margin:6px 0 0">gerant.salaries · gerant.parc · mecanicien · chauffeur1 à chauffeur16 · preparateur1 à preparateur10. N'importe quel code à 6 chiffres.</p></div>` : ''}`;
+  ${C.modeTest && (await St.users()).some(u => u.login === 'chauffeur1') ? `<div class="card" style="margin-top:18px"><b>Comptes de test</b><p class="muted" style="margin:6px 0 0">nizar (gérant salariés) · issam (gérant parc) · mecanicien · chauffeur1 à chauffeur16 · preparateur1 à preparateur10. N'importe quel code à 6 chiffres.</p></div>` : ''}`;
 };
 
 V.pin = async () => {
