@@ -50,6 +50,13 @@
     async setVu(date, uid, sig, h) { db.vus = db.vus || {}; (db.vus[date] = db.vus[date] || {})[uid] = { sig, h }; save(); },
     async tarifs() { return db.tarifs; },
     async setTarif(k, v) { db.tarifs[k] = v; save(); },
-    async reset() { db = blank(); save(); }
+    async reset() { db = blank(); save(); },
+    // Import de la vraie configuration (salariés + tarifs), collée par le gérant. Repart d'une base vide.
+    async importConfig(cfg) {
+      const fresh = blank();
+      fresh.users = cfg.users.map((u, i) => ({ id: 'r' + (i + 1), login: u[0], nom: u[1], role: u[2], focus: u[3] || undefined }));
+      fresh.tarifs = cfg.tarifs || {};
+      db = fresh; save();
+    }
   };
 })();

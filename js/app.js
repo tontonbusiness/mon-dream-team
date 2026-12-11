@@ -84,7 +84,7 @@ V.login = async () => {
   return `<img class="logo-big" src="img/logo.png" alt=""><h2 style="text-align:center;font-size:24px">Mon Dream Team</h2>
   <form id="f-login"><span class="lbl">Identifiant</span><input class="in" id="uid" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="prénom.nom">
   <p id="err" style="color:var(--warn);font-size:14px;min-height:20px;margin:6px 0 0"></p><button class="btn" type="submit">Continuer</button></form>
-  ${C.modeTest ? `<div class="card" style="margin-top:18px"><b>Comptes de test</b><p class="muted" style="margin:6px 0 0">gerant.salaries · gerant.parc · mecanicien · chauffeur1 à chauffeur16 · preparateur1 à preparateur10. N'importe quel code à 6 chiffres.</p></div>` : ''}`;
+  ${C.modeTest && (await St.users()).some(u => u.login === 'chauffeur1') ? `<div class="card" style="margin-top:18px"><b>Comptes de test</b><p class="muted" style="margin:6px 0 0">gerant.salaries · gerant.parc · mecanicien · chauffeur1 à chauffeur16 · preparateur1 à preparateur10. N'importe quel code à 6 chiffres.</p></div>` : ''}`;
 };
 
 V.pin = async () => {
@@ -348,6 +348,7 @@ V.salaries = async () => {
   top('Salariés', 'Comptes et profils', true);
   const us = await St.users();
   return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : ''}</p>` +
+  (C.modeTest ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
   ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><small class="muted">Identifiant : ${esc(u.login)}</small></div>`).join('')}</div>`).join('');
 };
 
@@ -382,6 +383,13 @@ document.addEventListener('click', async e => {
   if (a === 'pd') { const d = b.dataset.d; S.pin = d === '⌫' ? S.pin.slice(0, -1) : (S.pin + d).slice(0, 6); if (S.pin.length === 6) { if (C.modeTest) return login(S.loginUser); } return render(); }
   if (a === 'arr') { await St.add('pointages', { uid: S.me.id, date: today(), arr: hm() }); toast('Arrivée enregistrée à ' + hm()); return render(); }
   if (a === 'dep') { const p = { dep: hm() }; if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
+  if (a === 'import') {
+    let cfg; try { cfg = JSON.parse($('cfg').value.trim().replace(/^MDT-CONFIG\s*/, '')); } catch (e) { return toast('Texte de configuration illisible'); }
+    if (!cfg || !Array.isArray(cfg.users) || !cfg.users.length) return toast('Aucun salarié dans le texte');
+    if (!confirm('Importer ' + cfg.users.length + ' salariés et les tarifs ? Les données de test de ce téléphone seront effacées.')) return;
+    await St.importConfig(cfg); S.me = null; try { localStorage.removeItem('mdt.session'); } catch (e) {}
+    toast('Configuration importée : reconnecte-toi'); return render();
+  }
   if (a === 'vu') { await St.setVu(b.dataset.d, S.me.id, b.dataset.sig, hm()); toast('Merci, c\'est noté'); return render(); }
   if (a === 'puser') { S.param.puser = id; return render(); }
   if (a === 'pback') { delete S.param.puser; return render(); }
