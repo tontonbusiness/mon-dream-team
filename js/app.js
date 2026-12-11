@@ -83,14 +83,25 @@ const V = {};
 V.login = async () => {
   top();
   return `<img class="logo-big" src="img/logo.png" alt=""><h2 style="text-align:center;font-size:24px">Mon Dream Team</h2>
-  <form id="f-login"><span class="lbl">Identifiant</span><input class="in" id="uid" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="prénom.nom">
+  <form id="f-login"><span class="lbl">Identifiant</span><input class="in" id="uid" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="ton prénom">
   <p id="err" style="color:var(--warn);font-size:14px;min-height:20px;margin:6px 0 0"></p><button class="btn" type="submit">Continuer</button></form>
   ${C.modeTest && (await St.users()).some(u => u.login === 'chauffeur1') ? `<div class="card" style="margin-top:18px"><b>Comptes de test</b><p class="muted" style="margin:6px 0 0">nizar (gérant salariés) · issam (gérant parc) · mecanicien · chauffeur1 à chauffeur16 · preparateur1 à preparateur10. N'importe quel code à 6 chiffres.</p></div>` : ''}`;
 };
 
-V.pin = async () => {
+V.activer = async () => {
   top();
-  return `<h2 style="text-align:center;font-size:22px;margin-top:8px">Bonjour ${esc(S.loginUser.nom.split(' ')[0])}</h2><p class="muted" style="text-align:center;margin:4px 0 0">Tape ton code à 6 chiffres</p>
+  return `<h2 style="text-align:center;font-size:22px;margin-top:8px">Bonjour ${esc(S.loginUser.nom)}</h2><p class="muted" style="text-align:center;margin:4px 0 0">Première connexion : active ton compte</p>
+  <form id="f-act" class="card" style="margin-top:16px"><span class="lbl">Code d'activation (donné par le gérant)</span><input class="in" id="acode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+  <span class="lbl">Choisis ton code personnel (6 chiffres)</span><input class="in" id="apin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" required>
+  <span class="lbl">Retape ton code personnel</span><input class="in" id="apin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" required>
+  <p id="err" style="color:var(--warn);font-size:14px;min-height:20px;margin:6px 0 0"></p><button class="btn" type="submit">Activer mon compte</button></form>
+  <button class="btn ghost" data-act="cancelpin">Retour</button><p class="muted" style="text-align:center">Garde ton code pour toi : il remplace un mot de passe.</p>`;
+};
+
+V.pin = async () => {
+  if (!C.modeTest && !S.loginUser.active) return V.activer();
+  top();
+  return `<h2 style="text-align:center;font-size:22px;margin-top:8px">Bonjour ${esc(S.loginUser.nom.split(' ')[0])}</h2><p class="muted" style="text-align:center;margin:4px 0 0">${S.pinErr ? '<b style="color:var(--warn)">' + esc(S.pinErr) + '</b>' : 'Tape ton code à 6 chiffres'}</p>
   <div style="display:flex;gap:10px;justify-content:center;margin:20px 0">${[0, 1, 2, 3, 4, 5].map(i => `<i style="width:14px;height:14px;border-radius:50%;border:2px solid var(--blue);${i < S.pin.length ? 'background:var(--blue)' : ''}"></i>`).join('')}</div>
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'x', 0, '⌫'].map(d => d === 'x' ? `<button class="btn ghost" style="margin:0;font-size:14px" data-act="cancelpin">Retour</button>` : `<button style="min-height:58px;border-radius:16px;border:0;background:var(--bg);color:var(--ink);font:700 22px Archivo,sans-serif;cursor:pointer" data-act="pd" data-d="${d}">${d}</button>`).join('')}</div>`;
 };
@@ -387,10 +398,19 @@ V.avis = async () => {
 V.salaries = async () => {
   top('Salariés', 'Comptes et profils', true);
   const us = await St.users();
-  return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : ''}</p>` +
+  let h0 = '';
+  if (!C.modeTest) {
+    const n = S.param.nouveau, codes = await St.codesActivation();
+    h0 = (n ? `<div class="card" style="border:2px solid var(--ok)"><b>${esc(n.nom)} est créé</b><div class="row"><span>Identifiant</span><b>${esc(n.lg)}</b></div><div class="row"><span>Code d'activation</span><b style="font-size:22px;letter-spacing:2px">${esc(n.c)}</b></div><p class="muted" style="margin:6px 0 0">Donne-lui ce code en main propre. À sa première connexion, il choisit son code personnel.</p></div>` : '') +
+    `<details class="card"${us.length <= 2 ? ' open' : ''}><summary style="cursor:pointer;font-weight:700">+ Ajouter un salarié</summary><form id="f-sal"><span class="lbl">Prénom et nom</span><input class="in" name="nom" required placeholder="ex. Karim Dupont">
+     <span class="lbl">Profil</span><select class="in" name="role"><option value="chauffeur">Chauffeur</option><option value="preparateur">Préparateur</option><option value="atelier">Atelier</option><option value="gerant">Gérant</option></select>
+     <button class="btn sm" type="submit">Créer et obtenir le code d'activation</button></form></details>` +
+    (codes.length ? `<div class="card"><b>Comptes pas encore activés (${codes.length})</b>${codes.map(x => `<div class="row"><span>${esc(x.nom)}<br><small class="muted">identifiant ${esc(x.login)}</small></span><b style="letter-spacing:1px">${esc(x.code)}</b></div>`).join('')}</div>` : '');
+  }
+  return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : 'Le salarié se connecte avec son identifiant puis son code personnel. Code oublié ou nouveau téléphone : bouton « Nouveau code ».'}</p>` + h0 +
   `<button class="btn ghost sm" style="margin:0 0 12px" data-act="prenoms">Identifiants = prénoms</button>` +
   (C.modeTest ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...} ou MDT-PARC {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
-  ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="flex:none">Identifiant</small><input class="in" style="min-height:38px;padding:6px 10px" data-ulogin="${u.id}" value="${esc(u.login)}" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Identifiant de ${esc(u.nom)}"></div></div>`).join('')}</div>`).join('');
+  ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="flex:none">Identifiant</small><input class="in" style="min-height:38px;padding:6px 10px" data-ulogin="${u.id}" value="${esc(u.login)}" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Identifiant de ${esc(u.nom)}">${!C.modeTest && u.id !== S.me.id ? `<button class="tb" style="background:var(--bg);color:var(--ink);font-size:12px;width:auto;padding:0 10px;flex:none" data-act="newcode" data-id="${u.id}">Nouveau code</button>` : ''}</div></div>`).join('')}</div>`).join('');
 };
 
 // --- Bulletins ---
@@ -402,7 +422,9 @@ V.bulletins = async () => {
 // ---------- rendu ----------
 async function render() {
   const v = !S.me ? (S.loginUser ? 'pin' : 'login') : S.view;
-  $('main').innerHTML = await (V[v] || V.home)();
+  let html; try { html = await (V[v] || V.home)(); }
+  catch (e) { console.error(e); html = `<div class="card" style="text-align:center"><h3>Connexion impossible</h3><p class="muted">Vérifie ton réseau puis réessaie.</p><button class="btn" data-go="${esc(v)}">Réessayer</button></div>`; }
+  $('main').innerHTML = html;
   window.scrollTo(0, 0);
 }
 const go = v => { S.view = v; S.param = { pdate: S.param.pdate }; render(); };
@@ -419,9 +441,12 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-go],[data-act]'); if (!b) return;
   if (b.dataset.go) return go(b.dataset.go);
   const a = b.dataset.act, id = b.dataset.id;
-  if (a === 'logout') { S.me = null; S.loginUser = null; try { localStorage.removeItem('mdt.session'); } catch (e) {} return render(); }
-  if (a === 'cancelpin') { S.loginUser = null; S.pin = ''; return render(); }
-  if (a === 'pd') { const d = b.dataset.d; S.pin = d === '⌫' ? S.pin.slice(0, -1) : (S.pin + d).slice(0, 6); if (S.pin.length === 6) { if (C.modeTest) return login(S.loginUser); } return render(); }
+  if (a === 'logout') { S.me = null; S.loginUser = null; try { localStorage.removeItem('mdt.session'); } catch (e) {} if (!C.modeTest) await St.deconnecter(); return render(); }
+  if (a === 'cancelpin') { S.loginUser = null; S.pin = ''; S.pinErr = ''; return render(); }
+  if (a === 'pd') { const d = b.dataset.d; S.pin = d === '⌫' ? S.pin.slice(0, -1) : (S.pin + d).slice(0, 6); if (S.pin.length === 6) { if (C.modeTest) return login(S.loginUser);
+    const pin = S.pin; S.pin = ''; S.pinErr = '';
+    if (await St.connecter(S.loginUser.id, pin)) { const me = await St.moi(); if (me) return login(me); }
+    S.pinErr = 'Code incorrect, réessaie'; } else S.pinErr = ''; return render(); }
   if (a === 'arr') { b.disabled = true; b.textContent = 'Enregistrement de la position…'; const h0 = hm(), pos = await position(); await St.add('pointages', { uid: S.me.id, date: today(), arr: h0, arrPos: pos }); toast('Arrivée enregistrée à ' + h0 + (pos ? '' : ' (sans position)')); return render(); }
   if (a === 'dep') { const p = { dep: hm() }; if ($('nch') && $('nch').value !== '') p.charnieres = Math.max(0, parseInt($('nch').value) || 0); b.disabled = true; b.textContent = 'Enregistrement de la position…'; p.depPos = await position(); if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
   if (a === 'prenoms') {
@@ -443,6 +468,10 @@ document.addEventListener('click', async e => {
     if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer : importer ' + cfg.users.length + ' salariés et les tarifs'; b.style.background = 'var(--orange)'; return; }
     await St.importConfig(cfg); S.me = null; try { localStorage.removeItem('mdt.session'); } catch (e) {}
     toast('Configuration importée : reconnecte-toi'); return render();
+  }
+  if (a === 'newcode') {
+    if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer'; b.style.background = 'var(--orange)'; b.style.color = '#fff'; return; }
+    const u = (await St.users()).find(x => x.id === id), c = await St.nouveauCode(id); S.param.nouveau = { nom: u.nom, lg: u.login, c }; toast('Nouveau code créé'); return render();
   }
   if (a === 'vu') { await St.setVu(b.dataset.d, S.me.id, b.dataset.sig, hm()); toast('Merci, c\'est noté'); return render(); }
   if (a === 'puser') { S.param.puser = id; return render(); }
@@ -505,6 +534,32 @@ document.addEventListener('change', async e => {
 
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, F = Object.fromEntries(new FormData(f));
+  if (f.id === 'f-login' && !C.modeTest) {
+    const v = $('uid').value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z.]/g, '');
+    if (!v) return;
+    let r; try { r = await St.etatLogin(v); } catch (e) { $('err').textContent = 'Pas de connexion internet ?'; return; }
+    if (!r.id) { $('err').textContent = 'Prénom inconnu. Si un collègue a le même prénom, ajoute l\'initiale de ton nom (ex. ' + v.split('.')[0] + '.d)'; return; }
+    S.loginUser = { id: r.id, nom: r.nom, active: r.active, login: v }; S.pin = ''; S.pinErr = ''; return render();
+  }
+  if (f.id === 'f-act') {
+    const code = $('acode').value.trim(), pin = $('apin').value.trim(), err = m => $('err').textContent = m;
+    if (!/^\d{6}$/.test(pin)) return err('Ton code personnel doit faire 6 chiffres');
+    if (pin !== $('apin2').value.trim()) return err('Les deux codes ne sont pas pareils');
+    if (/^(\d)\1{5}$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin)) return err('Code trop simple, choisis-en un autre');
+    let id; try { id = await St.activer(S.loginUser.login, code, pin); } catch (e) { return err(/bloque/.test(e.message) ? 'Trop d\'essais : demande un nouveau code au gérant' : /deja/.test(e.message) ? 'Compte déjà activé : reviens en arrière et tape ton code' : 'Erreur, réessaie'); }
+    if (!id) return err('Code d\'activation incorrect');
+    if (await St.connecter(id, pin)) { const me = await St.moi(); if (me) return login(me); }
+    return err('Compte activé : reviens en arrière et connecte-toi');
+  }
+  if (f.id === 'f-sal') {
+    const nom = F.nom.trim().replace(/\s+/g, ' '), sl = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!nom) return;
+    const us = await St.users(), pre = sl(nom.split(' ')[0]), ini = sl(nom.split(' ').slice(1).join('')).slice(0, 1);
+    let lg = pre; if (us.some(u => u.login === lg)) lg = pre + '.' + (ini || 'b');
+    if (us.some(u => u.login === lg)) return toast('Identifiant ' + lg + ' déjà pris : change-le ensuite dans la liste');
+    try { const c = await St.creerSalarie(lg, nom, F.role, F.role === 'gerant' ? 'salaries' : null); S.param.nouveau = { nom, lg, c }; } catch (e) { return toast('Erreur : ' + e.message); }
+    return render();
+  }
   if (f.id === 'f-login') {
     const us = await St.users(), sl = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z.]/g, ''), v = sl($('uid').value.trim());
     // identifiant exact, sinon le prénom seul s'il n'y a qu'un salarié avec ce prénom
@@ -544,8 +599,9 @@ async function exportMois() {
 // démarrage
 (async () => {
   if (C.modeTest) $('testbar').hidden = false;
-  let sid = null; try { sid = localStorage.getItem('mdt.session'); } catch (e) {}
-  const u = sid && (await St.users()).find(x => x.id === sid); if (u) S.me = u;
+  if (C.modeTest) { let sid = null; try { sid = localStorage.getItem('mdt.session'); } catch (e) {}
+    const u = sid && (await St.users()).find(x => x.id === sid); if (u) S.me = u; }
+  else { try { S.me = await St.moi(); } catch (e) { S.me = null; } }
   render();
 })();
 })();
