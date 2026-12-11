@@ -386,7 +386,7 @@ document.addEventListener('click', async e => {
   if (a === 'import') {
     let cfg; try { cfg = JSON.parse($('cfg').value.trim().replace(/^MDT-CONFIG\s*/, '')); } catch (e) { return toast('Texte de configuration illisible'); }
     if (!cfg || !Array.isArray(cfg.users) || !cfg.users.length) return toast('Aucun salarié dans le texte');
-    if (!confirm('Importer ' + cfg.users.length + ' salariés et les tarifs ? Les données de test de ce téléphone seront effacées.')) return;
+    if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer : importer ' + cfg.users.length + ' salariés et les tarifs'; b.style.background = 'var(--orange)'; return; }
     await St.importConfig(cfg); S.me = null; try { localStorage.removeItem('mdt.session'); } catch (e) {}
     toast('Configuration importée : reconnecte-toi'); return render();
   }
@@ -420,7 +420,7 @@ document.addEventListener('click', async e => {
   if (a === 'st') { const s = (await St.all('signalements')).find(x => x.id === id); await St.update('signalements', id, { statut: s.statut === 'À traiter' ? 'Pris en charge' : 'Réparé' }); return render(); }
   if (a === 'pf') { S.param.pf = b.dataset.s; return render(); }
   if (a === 'addveh') { await St.add('parc', { nom: 'Nouveau véhicule', cat: '' }); return render(); }
-  if (a === 'delveh') { if (confirm('Supprimer ce véhicule de la liste ?')) { await St.remove('parc', id); render(); } return; }
+  if (a === 'delveh') { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Supprimer ?'; b.style.width = 'auto'; return; } await St.remove('parc', id); return render(); }
 });
 
 document.addEventListener('change', async e => {
