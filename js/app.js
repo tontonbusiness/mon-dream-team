@@ -287,7 +287,7 @@ V.pleins = async () => {
 // --- Parc (gérant) ---
 V.parc = async () => {
   top('Parc véhicules', 'Immatriculation et chauffeur attribué', true);
-  const P = await St.all('parc'), ch = (await St.users()).filter(u => u.role === 'chauffeur'), f = S.param.pf || 'tous';
+  const P = await St.all('parc'), ch = (await St.users()).filter(u => u.role === 'chauffeur' || u.role === 'gerant'), f = S.param.pf || 'tous';
   const L = f === 'libres' ? P.filter(v => !v.chauffeur) : f === 'attr' ? P.filter(v => v.chauffeur) : P;
   return `<p class="muted" style="margin-top:0">Remplace les noms par les immatriculations et choisis le chauffeur qui conduit chaque véhicule. Son véhicule sera proposé en premier quand il fait un plein ou un signalement.</p>
   <div class="seg"><button class="${f === 'tous' ? 'on' : ''}" data-act="pf" data-s="tous">Tous (${P.length})</button><button class="${f === 'attr' ? 'on' : ''}" data-act="pf" data-s="attr">Attribués (${P.filter(v => v.chauffeur).length})</button><button class="${f === 'libres' ? 'on' : ''}" data-act="pf" data-s="libres">Libres</button></div>` +
@@ -348,7 +348,7 @@ V.salaries = async () => {
   top('Salariés', 'Comptes et profils', true);
   const us = await St.users();
   return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : ''}</p>` +
-  (C.modeTest ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
+  (C.modeTest ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...} ou MDT-PARC {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
   ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="flex:none">Identifiant</small><input class="in" style="min-height:38px;padding:6px 10px" data-ulogin="${u.id}" value="${esc(u.login)}" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Identifiant de ${esc(u.nom)}"></div></div>`).join('')}</div>`).join('');
 };
 
@@ -384,7 +384,11 @@ document.addEventListener('click', async e => {
   if (a === 'arr') { await St.add('pointages', { uid: S.me.id, date: today(), arr: hm() }); toast('Arrivée enregistrée à ' + hm()); return render(); }
   if (a === 'dep') { const p = { dep: hm() }; if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
   if (a === 'import') {
-    let cfg; try { cfg = JSON.parse($('cfg').value.trim().replace(/^MDT-CONFIG\s*/, '')); } catch (e) { return toast('Texte de configuration illisible'); }
+    let cfg; try { cfg = JSON.parse($('cfg').value.trim().replace(/^MDT-(CONFIG|PARC)\s*/, '')); } catch (e) { return toast('Texte de configuration illisible'); }
+    if (cfg && !cfg.users && Array.isArray(cfg.parc)) {
+      if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer : remplacer le parc par ' + cfg.parc.length + ' véhicules'; b.style.background = 'var(--orange)'; return; }
+      await St.importParc(cfg.parc); toast(cfg.parc.length + ' véhicules importés'); return render();
+    }
     if (!cfg || !Array.isArray(cfg.users) || !cfg.users.length) return toast('Aucun salarié dans le texte');
     if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer : importer ' + cfg.users.length + ' salariés et les tarifs'; b.style.background = 'var(--orange)'; return; }
     await St.importConfig(cfg); S.me = null; try { localStorage.removeItem('mdt.session'); } catch (e) {}

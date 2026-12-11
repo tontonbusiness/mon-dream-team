@@ -24,6 +24,8 @@
       tarifs: {}          // clé -> prix HT
     };
   }
+  // parc : [[nom ou immatriculation, identifiant du chauffeur ou '']]
+  function parcFrom(parc, users) { return parc.map(([nom, login]) => { const u = login && (users.find(x => x.login === login) || users.find(x => x.login.split('.')[0] === login)); return { id: uid(), nom, cat: '', chauffeur: u ? u.id : null }; }); }
   function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
 
   let db;
@@ -56,7 +58,10 @@
       const fresh = blank();
       fresh.users = cfg.users.map((u, i) => ({ id: 'r' + (i + 1), login: u[0], nom: u[1], role: u[2], focus: u[3] || undefined }));
       fresh.tarifs = cfg.tarifs || {};
+      if (cfg.parc) fresh.parc = parcFrom(cfg.parc, fresh.users);
       db = fresh; save();
-    }
+    },
+    // Import des véhicules seuls : remplace la liste du parc, garde le reste.
+    async importParc(parc) { db.parc = parcFrom(parc, db.users); save(); }
   };
 })();
