@@ -19,7 +19,8 @@
       comptesRendus: [],  // {id, uid, date, site, tour, st, livres, absents, refuses, encaisse}
       pleins: [],         // {id, uid, date, heure, vehicule, litres, km}
       signalements: [],   // {id, uid, date, heure, vehicule, type, desc, photo, statut}
-      interventions: [],  // {id, uid, date, vehicule, travaux, signalementId}
+      interventions: [],
+      avis: [],           // {id, by, date, site, tour, chauffeurs, client, note 1-5, com}  // {id, uid, date, vehicule, travaux, signalementId}
       parc,
       tarifs: {}          // clé -> prix HT
     };
@@ -40,8 +41,8 @@
     uid,
     async users() { return db.users; },
     async updateUser(id, patch) { Object.assign(db.users.find(u => u.id === id), patch); save(); },
-    async all(name) { return list(name); },
-    async add(name, obj) { const o = { id: uid(), ...obj }; list(name).push(o); save(); return o; },
+    async all(name) { if (!db[name]) db[name] = []; return list(name); },
+    async add(name, obj) { const o = { id: uid(), ...obj }; (db[name] = db[name] || []).push(o); save(); return o; },
     async update(name, id, patch) { const o = list(name).find(x => x.id === id); if (o) Object.assign(o, patch); save(); return o; },
     async remove(name, id) { db[name] = list(name).filter(x => x.id !== id); save(); },
     // planning : [{site, tour, heure, chauffeurs:[uid, uid binôme]}] (ancien format par chauffeur converti)

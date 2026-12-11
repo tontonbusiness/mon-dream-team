@@ -26,20 +26,21 @@ const I = {
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
   euro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6a7 7 0 100 12M4 10h10M4 14h10"/></svg>',
   users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4.5a3.5 3.5 0 010 7M22 20c0-3-2-5-5-5.7"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4 6.5 20.3l1-6.2L3 9.7l6.2-.9z"/></svg>',
   truck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6h12v10H2zM14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>'
 };
 const MODS = {
   tdb: ['Tableau de bord', 'chart'], pointage: ['Pointage', 'clock'], planning: ['Mon planning', 'cal'],
   saisie: ['Planning', 'cal'], cr: ['Compte rendu tournée', 'box'], vehicule: ['Plein cuve et signalement', 'fuel'],
   atelier: ['Atelier', 'tool'], pleins: ['Pleins cuve', 'fuel'], parc: ['Parc véhicules', 'truck'],
-  ca: ["Chiffre d'affaires", 'euro'], tarifs: ['Tarifs', 'doc'], salaries: ['Salariés', 'users'], bulletins: ['Bulletins', 'doc']
+  ca: ["Chiffre d'affaires", 'euro'], avis: ['Notes et avis clients', 'star'], tarifs: ['Tarifs', 'doc'], salaries: ['Salariés', 'users'], bulletins: ['Bulletins', 'doc']
 };
 const ROLES = {
   chauffeur: ['pointage', 'planning', 'cr', 'vehicule', 'bulletins'],
   preparateur: ['pointage', 'planning', 'bulletins'],
   atelier: ['atelier', 'bulletins'],
-  gerant_salaries: ['tdb', 'pointage', 'saisie', 'ca', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc', 'planning'],
-  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'pointage', 'saisie', 'ca', 'cr', 'tarifs', 'salaries', 'bulletins', 'planning']
+  gerant_salaries: ['tdb', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc', 'planning'],
+  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins', 'planning']
 };
 const RN = { chauffeur: 'Chauffeur', preparateur: 'Préparateur', atelier: 'Atelier', gerant: 'Gérant' };
 
@@ -357,6 +358,32 @@ V.tdb = async () => {
   ${absents.length ? `<div class="card"><h3 style="font-size:16px">Pas encore pointés</h3>${absents.slice(0, 12).map(u => `<div class="row"><span>${esc(u.nom)}</span><span class="pill p-w">${RN[u.role]}</span></div>`).join('')}${absents.length > 12 ? `<p class="muted">et ${absents.length - 12} autres</p>` : ''}</div>` : ''}`;
 };
 
+// --- Notes et avis clients (gérant) ---
+const stars = n => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
+V.avis = async () => {
+  top('Notes et avis clients', 'Satisfaction des livraisons', true);
+  const A = (await St.all('avis')).slice().sort((a, b) => b.date.localeCompare(a.date)), us = await St.users(), nom = id => (us.find(u => u.id === id) || {}).nom || '?';
+  const d = S.param.avd || today(), site = S.param.avs || Object.keys(C.sites)[0], P = await St.planning(d);
+  const moy = L => L.length ? (L.reduce((a, x) => a + x.note, 0) / L.length).toFixed(1).replace('.', ',') : '-';
+  const m = today().slice(0, 7), Am = A.filter(x => x.date.startsWith(m));
+  const byCh = {}; A.forEach(x => (x.chauffeurs || []).forEach(c => (byCh[c] = byCh[c] || []).push(x)));
+  const f = S.param.avf || 'tous', L = f === 'tous' ? A : f === 'neg' ? A.filter(x => x.note <= 2) : A.filter(x => (x.chauffeurs || []).includes(f));
+  return `<div class="kpis"><div class="kpi"><b>${moy(Am)} / 5</b><span>moyenne du mois (${Am.length} avis)</span></div><div class="kpi"><b style="color:var(--warn)">${Am.filter(x => x.note <= 2).length}</b><span>avis négatifs ce mois</span></div></div>
+  <details class="card"${A.length ? '' : ' open'}><summary style="cursor:pointer;font-weight:700">+ Ajouter un avis client</summary><form id="f-avis">
+   <div class="g2"><span><span class="lbl">Date</span><input class="in" type="date" id="avd" name="date" value="${d}" max="${today()}"></span><span><span class="lbl">Site</span><select class="in" id="avs" name="site">${Object.keys(C.sites).map(x => `<option${x === site ? ' selected' : ''}>${x}</option>`).join('')}</select></span></div>
+   <span class="lbl">Tournée</span><select class="in" name="tour">${C.sites[site].map(t => { const r = P.find(x => x.site === site && x.tour === t); return `<option value="${esc(t)}">${esc(t)}${r && r.chauffeurs.length ? ' · ' + r.chauffeurs.map(nom).map(esc).join(' + ') : ''}</option>`; }).join('')}</select>
+   <p class="muted" style="margin:4px 0 0">Le ou les chauffeurs sont repris du planning de ce jour.</p>
+   <span class="lbl">Client ou source de l'avis</span><input class="in" name="client" placeholder="ex. Boulanger, NAGA, client final…">
+   <span class="lbl">Note</span><div class="seg" id="notes">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="${n === (S.param.avn || 5) ? 'on' : ''}" data-act="avn" data-n="${n}" style="color:${n <= 2 ? 'var(--warn)' : 'var(--ink)'}">${n} ★</button>`).join('')}</div>
+   <span class="lbl">Commentaire</span><textarea class="in" name="com" placeholder="Ce que le client a dit"></textarea>
+   <button class="btn sm" type="submit">Enregistrer l'avis</button></form></details>
+  ${Object.keys(byCh).length ? `<div class="card"><h3 style="font-size:16px">Moyenne par chauffeur</h3>${Object.entries(byCh).sort((a, b) => moy(b[1]).localeCompare(moy(a[1]))).map(([c, L]) => `<div class="row"><span>${esc(nom(c))}</span><b>${moy(L)} / 5 <small class="muted">(${L.length})</small></b></div>`).join('')}</div>` : ''}
+  <div class="seg" style="flex-wrap:wrap"><button class="${f === 'tous' ? 'on' : ''}" data-act="avf" data-s="tous">Tous (${A.length})</button><button class="${f === 'neg' ? 'on' : ''}" data-act="avf" data-s="neg">Négatifs</button></div>
+  ${L.length ? L.map(x => `<div class="card"><div class="row" style="padding-top:0"><span><b>${esc(x.site)} ${esc(x.tour)}</b><br><small class="muted">${fshort(x.date)}${x.client ? ' · ' + esc(x.client) : ''}</small></span><b style="color:${x.note <= 2 ? 'var(--warn)' : 'var(--orange)'};white-space:nowrap">${stars(x.note)}</b></div>
+   ${x.com ? `<p style="margin:6px 0">${esc(x.com)}</p>` : ''}<small class="muted">${(x.chauffeurs || []).length ? 'Chauffeur(s) : ' + x.chauffeurs.map(nom).map(esc).join(', ') : 'Aucun chauffeur au planning'}</small>
+   <button class="btn ghost sm" data-act="delavis" data-id="${x.id}">Supprimer</button></div>`).join('') : '<div class="card muted">Aucun avis pour le moment.</div>'}`;
+};
+
 // --- Salariés ---
 V.salaries = async () => {
   top('Salariés', 'Comptes et profils', true);
@@ -447,6 +474,9 @@ document.addEventListener('click', async e => {
   if (a === 'aseg') { S.param.aseg = b.dataset.s; return render(); }
   if (a === 'cas') { S.param.cas = b.dataset.s; return render(); }
   if (a === 'st') { const s = (await St.all('signalements')).find(x => x.id === id); await St.update('signalements', id, { statut: s.statut === 'À traiter' ? 'Pris en charge' : 'Réparé' }); return render(); }
+  if (a === 'avn') { S.param.avn = +b.dataset.n; document.querySelectorAll('#notes button').forEach(x => x.classList.toggle('on', x === b)); return; }
+  if (a === 'avf') { S.param.avf = b.dataset.s; return render(); }
+  if (a === 'delavis') { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer la suppression'; return; } await St.remove('avis', id); return render(); }
   if (a === 'pf') { S.param.pf = b.dataset.s; return render(); }
   if (a === 'addveh') { await St.add('parc', { nom: 'Nouveau véhicule', cat: '' }); return render(); }
   if (a === 'delveh') { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Supprimer ?'; b.style.width = 'auto'; return; } await St.remove('parc', id); return render(); }
@@ -458,6 +488,8 @@ document.addEventListener('change', async e => {
   if (t.id === 'sdate') { S.param.sdate = t.value; delete S.param.edit; return render(); }
   if (t.id === 'cadate') { S.param.cadate = t.value; return render(); }
   if (t.id === 'cam') { S.param.cam = t.value; return render(); }
+  if (t.id === 'avd') { S.param.avd = t.value; return render(); }
+  if (t.id === 'avs') { S.param.avs = t.value; return render(); }
   if (t.id === 'pm') { S.param.pm = t.value; return render(); }
   if (d.tar != null) { await St.setTarif(d.tar, t.value === '' ? undefined : num(t.value)); return toast('Prix enregistré'); }
   if (d.pid) { const f = t.files[0]; if (!f) return; const ph = await compress(f); await St.update('pointages', d.pid, { photo: ph }); toast('Photo enregistrée'); return render(); }
@@ -490,6 +522,11 @@ document.addEventListener('submit', async e => {
     const file = $('photo').files[0], photo = file ? await compress(file) : null;
     await St.add('signalements', { uid: S.me.id, date: today(), heure: hm(), vehicule: F.vehicule, type: F.type, desc: F.desc.trim(), photo, statut: 'À traiter' });
     toast("Signalement envoyé à l'atelier"); return go('home');
+  }
+  if (f.id === 'f-avis') {
+    const r = (await St.planning(F.date)).find(x => x.site === F.site && x.tour === F.tour);
+    await St.add('avis', { by: S.me.id, date: F.date, site: F.site, tour: F.tour, chauffeurs: r ? r.chauffeurs : [], client: F.client.trim(), note: S.param.avn || 5, com: F.com.trim() });
+    S.param.avn = 5; toast('Avis enregistré'); return render();
   }
   if (f.id === 'f-int') { await St.add('interventions', { uid: S.me.id, date: today(), vehicule: F.vehicule, travaux: F.travaux.trim() }); toast('Intervention enregistrée'); return render(); }
 });
