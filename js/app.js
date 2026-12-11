@@ -409,7 +409,7 @@ V.salaries = async () => {
   }
   return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : 'Le salarié se connecte avec son identifiant puis son code personnel. Code oublié ou nouveau téléphone : bouton « Nouveau code ».'}</p>` + h0 +
   `<button class="btn ghost sm" style="margin:0 0 12px" data-act="prenoms">Identifiants = prénoms</button>` +
-  (C.modeTest ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...} ou MDT-PARC {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
+  (isG() ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">${C.modeTest ? 'Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.' : 'Colle ici le texte de configuration : les salariés qui manquent sont créés (avec leur code d\'activation), les tarifs et les véhicules sont enregistrés. Les comptes existants ne sont pas modifiés.'}</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...} ou MDT-PARC {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
   ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="flex:none">Identifiant</small><input class="in" style="min-height:38px;padding:6px 10px" data-ulogin="${u.id}" value="${esc(u.login)}" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Identifiant de ${esc(u.nom)}">${!C.modeTest && u.id !== S.me.id ? `<button class="tb" style="background:var(--bg);color:var(--ink);font-size:12px;width:auto;padding:0 10px;flex:none" data-act="newcode" data-id="${u.id}">Nouveau code</button>` : ''}</div></div>`).join('')}</div>`).join('');
 };
 
@@ -466,6 +466,11 @@ document.addEventListener('click', async e => {
     }
     if (!cfg || !Array.isArray(cfg.users) || !cfg.users.length) return toast('Aucun salarié dans le texte');
     if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer : importer ' + cfg.users.length + ' salariés et les tarifs'; b.style.background = 'var(--orange)'; return; }
+    if (!C.modeTest) {
+      b.disabled = true; b.textContent = 'Import en cours…';
+      let n; try { n = await St.importConfig(cfg); } catch (e) { b.disabled = false; b.textContent = 'Importer'; delete b.dataset.ok; return toast('Erreur : ' + e.message); }
+      toast(n + ' compte(s) créé(s), tarifs' + (cfg.parc ? ' et véhicules' : '') + ' enregistrés'); return render();
+    }
     await St.importConfig(cfg); S.me = null; try { localStorage.removeItem('mdt.session'); } catch (e) {}
     toast('Configuration importée : reconnecte-toi'); return render();
   }

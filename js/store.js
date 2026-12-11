@@ -58,6 +58,21 @@
       ok(await sb.from('elements').delete().eq('coll', 'parc'));
       ok(await sb.from('elements').insert(parc.map(([nom, l]) => { const u = find(l); return { coll: 'parc', data: { nom, cat: '', chauffeur: u ? u.id : null } }; })));
       clear();
+    },
+    // Import de la configuration (gérant) : crée les salariés qui manquent (sans toucher aux comptes existants),
+    // enregistre les tarifs et, si présent, le parc. Retourne le nombre de comptes créés.
+    async importConfig(cfg) {
+      const us = await this.users(), have = new Set(us.map(u => u.login)), haveNom = new Set(us.map(u => u.nom.toLowerCase()));
+      let n = 0;
+      for (const [login, nom, role, focus] of cfg.users) {
+        if (have.has(login) || haveNom.has(nom.toLowerCase())) continue;
+        await this.creerSalarie(login, nom, role, focus || (role === 'gerant' ? 'salaries' : null)); n++;
+      }
+      const T = cfg.tarifs || {}, rows = Object.keys(T).map(k => ({ k, v: T[k] }));
+      if (rows.length) ok(await sb.from('tarifs').upsert(rows));
+      clear();
+      if (Array.isArray(cfg.parc)) await this.importParc(cfg.parc);
+      return n;
     }
   };
 })();
