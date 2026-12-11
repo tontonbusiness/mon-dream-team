@@ -349,7 +349,7 @@ V.salaries = async () => {
   const us = await St.users();
   return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : ''}</p>` +
   (C.modeTest ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
-  ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><small class="muted">Identifiant : ${esc(u.login)}</small></div>`).join('')}</div>`).join('');
+  ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="flex:none">Identifiant</small><input class="in" style="min-height:38px;padding:6px 10px" data-ulogin="${u.id}" value="${esc(u.login)}" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Identifiant de ${esc(u.nom)}"></div></div>`).join('')}</div>`).join('');
 };
 
 // --- Bulletins ---
@@ -433,6 +433,12 @@ document.addEventListener('change', async e => {
   if (d.tar != null) { await St.setTarif(d.tar, t.value === '' ? undefined : num(t.value)); return toast('Prix enregistré'); }
   if (d.vch != null) { await St.update('parc', d.vch, { chauffeur: t.value || null }); return toast(t.value ? 'Chauffeur attribué' : 'Attribution retirée'); }
   if (d.veh) { await St.update('parc', d.veh, { nom: t.value.trim() || 'Sans nom' }); return toast('Véhicule renommé'); }
+  if (d.ulogin) {
+    const v = t.value.trim().toLowerCase().replace(/\s+/g, ''), us = await St.users(), u = us.find(x => x.id === d.ulogin);
+    if (!v) { t.value = u.login; return toast('Identifiant vide'); }
+    if (us.some(x => x.id !== u.id && x.login === v)) { t.value = u.login; return toast('Identifiant déjà utilisé'); }
+    await St.updateUser(u.id, { login: v }); t.value = v; return toast('Identifiant modifié : ' + v);
+  }
   if (d.uname) { await St.updateUser(d.uname, { nom: t.value.trim() || 'Sans nom' }); return toast('Nom enregistré'); }
 });
 
