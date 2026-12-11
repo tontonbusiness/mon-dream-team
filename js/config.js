@@ -13,6 +13,8 @@ window.MDT_CONFIG = {
   },
   // Sites facturés au forfait jour (sauf les tournées « Livreur », payées au client livré)
   forfaitSites: ['Garonor', 'Alfortville', 'Montpellier'],
+  // Sites où l'on saisit le n° de quai et le n° de tournée dans le planning
+  quaiSites: ['Garonor', 'Alfortville'],
   // Sites dont les tournées font un compte rendu (clients livrés)
   compteRenduSites: ['NAGA', 'Montpellier'],
 

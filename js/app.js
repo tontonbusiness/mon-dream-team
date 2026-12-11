@@ -151,7 +151,8 @@ V.planning = async () => {
     if (!r) { h += `<div class="card"><span class="pill p-ok">Repos</span></div>`; continue; }
     const b = r.chauffeurs.filter(x => x !== S.me.id).map(x => us.find(u => u.id === x)).filter(Boolean);
     h += `<div class="card"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:28px;margin:10px 0 4px">${esc(r.heure)}</h3>
-    <div class="row"><span>Tournée</span><b>${esc(r.tour)}</b></div>${veh ? `<div class="row"><span>Véhicule</span><b>${esc(veh.nom)}</b></div>` : ''}<div class="row"><span>Équipe</span><b>${b.length ? 'En binôme avec ' + b.map(x => esc(x.nom)).join(', ') : 'Seul'}</b></div></div>`;
+    <div class="row"><span>Tournée</span><b>${esc(r.tour)}</b></div>${r.num ? `<div class="row"><span>N° de tournée</span><b>${esc(r.num)}</b></div>` : ''}${r.quai ? `<div class="row"><span>Quai</span><b>${esc(r.quai)}</b></div>` : ''}
+    <div class="row"><span>Charnière avant la tournée</span><b>${(r.charniere || []).includes(S.me.id) ? '<span class="pill p-w">Oui' + (r.heureCharniere ? ' à ' + esc(r.heureCharniere) : '') + '</span>' : 'Non'}</b></div>${veh ? `<div class="row"><span>Véhicule</span><b>${esc(veh.nom)}</b></div>` : ''}<div class="row"><span>Équipe</span><b>${b.length ? 'En binôme avec ' + b.map(x => esc(x.nom)).join(', ') : 'Seul'}</b></div></div>`;
   }
   return h + `<p class="muted">Tu vois uniquement ton planning.</p>`;
 };
@@ -173,12 +174,15 @@ V.saisie = async () => {
   h += C.sites[site].map(t => {
     const r = D.find(x => x.site === site && x.tour === t);
     if (ed === t) {
+      const chk = (r, i) => `<label style="display:flex;gap:10px;align-items:center;margin-top:8px;min-height:40px;cursor:pointer"><input type="checkbox" id="cc${i}" style="width:22px;height:22px"${r && r.chauffeurs[i] && (r.charniere || []).includes(r.chauffeurs[i]) ? ' checked' : ''}> Fait la charnière avant la tournée</label>`;
       const opt = (sel, i) => `<select class="in" id="ch${i}" aria-label="${i ? 'Binôme' : 'Chauffeur'}"><option value="">${i ? 'Pas de binôme' : 'Choisir un chauffeur'}</option>${ch.map(u => { const w = where(u.id), busy = w && !(w.site === site && w.tour === t); return `<option value="${u.id}"${u.id === sel ? ' selected' : ''}>${esc(u.nom)}${busy ? ' (déjà sur ' + esc(w.site + ' ' + w.tour) + ')' : ''}</option>`; }).join('')}</select>`;
       return `<div class="card" style="border:2px solid var(--blue)"><b style="font-size:18px">${esc(t)}</b><span class="lbl">Heure</span><select class="in" id="eh">${HOURS.map(x => `<option${x === (r ? r.heure : '06:00') ? ' selected' : ''}>${x}</option>`).join('')}</select>
-      <span class="lbl">Chauffeur</span>${opt(r && r.chauffeurs[0], 0)}<span class="lbl">Binôme</span>${opt(r && r.chauffeurs[1], 1)}
+      ${C.quaiSites.includes(site) ? `<div class="g2"><span><span class="lbl">N° de quai</span><input class="in" id="equai" inputmode="numeric" value="${esc(r && r.quai || '')}" placeholder="ex. 12"></span><span><span class="lbl">N° de tournée</span><input class="in" id="enum" inputmode="numeric" value="${esc(r && r.num || '')}" placeholder="ex. 4521"></span></div>` : ''}
+      <span class="lbl">Chauffeur</span>${opt(r && r.chauffeurs[0], 0)}${chk(r, 0)}<span class="lbl">Binôme</span>${opt(r && r.chauffeurs[1], 1)}${chk(r, 1)}
+      <span class="lbl">Heure de début de la charnière (si charnière)</span><select class="in" id="ehc"><option value="">Non précisée</option>${HOURS.map(x => `<option${r && x === r.heureCharniere ? ' selected' : ''}>${x}</option>`).join('')}</select>
       <div class="g2"><button class="btn sm" data-act="esave" data-t="${esc(t)}">Enregistrer</button>${r ? `<button class="btn ghost sm" data-act="edel" data-t="${esc(t)}">Retirer</button>` : `<button class="btn ghost sm" data-act="ecancel">Annuler</button>`}</div></div>`;
     }
-    return `<button class="card row" style="width:100%;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px" data-act="edit" data-t="${esc(t)}"><span><b>${esc(t)}</b><br><small class="muted">${r ? r.chauffeurs.map(nom).map(esc).join(' + ') : 'Non attribuée'}</small></span>${r ? `<span class="pill p-b">${r.heure}</span>` : '<span class="pill p-w">À attribuer</span>'}</button>`;
+    return `<button class="card row" style="width:100%;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px" data-act="edit" data-t="${esc(t)}"><span><b>${esc(t)}</b><br><small class="muted">${r ? r.chauffeurs.map(x => esc(nom(x)) + ((r.charniere || []).includes(x) ? ' (charnière)' : '')).join(' + ') + (r.quai ? ' · Quai ' + esc(r.quai) : '') + (r.num ? ' · N° ' + esc(r.num) : '') : 'Non attribuée'}</small></span>${r ? `<span class="pill p-b">${r.heure}</span>` : '<span class="pill p-w">À attribuer</span>'}</button>`;
   }).join('');
   const libres = ch.filter(u => !placed.has(u.id));
   h += `<div class="card"><b>${placed.size} chauffeur(s) placé(s)</b><p class="muted" style="margin:4px 0 0">${libres.length ? 'En repos ou sans tournée : ' + libres.map(u => esc(u.nom)).join(', ') : 'Tous les chauffeurs ont une tournée.'}</p></div>
@@ -373,7 +377,8 @@ document.addEventListener('click', async e => {
       if (!ids.length) { toast('Choisis au moins un chauffeur'); return; }
       const moved = D.filter(r => r.chauffeurs.some(x => ids.includes(x)));
       D = D.map(r => ({ ...r, chauffeurs: r.chauffeurs.filter(x => !ids.includes(x)) })).filter(r => r.chauffeurs.length);
-      D.push({ site, tour: t, heure: $('eh').value, chauffeurs: ids });
+      const ids0 = [$('ch0').value, $('ch1').value], charniere = ids0.filter((x, i) => x && $('cc' + i).checked);
+      D.push({ site, tour: t, heure: $('eh').value, chauffeurs: ids, charniere, heureCharniere: charniere.length ? $('ehc').value : '', quai: $('equai') ? $('equai').value.trim() : '', num: $('enum') ? $('enum').value.trim() : '' });
       if (moved.length) toast('Chauffeur déplacé de ' + moved.map(r => r.site + ' ' + r.tour).join(', '));
     }
     S.param.draft = D; delete S.param.edit; return render();
