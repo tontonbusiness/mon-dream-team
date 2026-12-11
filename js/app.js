@@ -39,8 +39,8 @@ const ROLES = {
   chauffeur: ['pointage', 'planning', 'cr', 'vehicule', 'bulletins'],
   preparateur: ['pointage', 'planning', 'bulletins'],
   atelier: ['atelier', 'bulletins'],
-  gerant_salaries: ['tdb', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc', 'planning'],
-  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins', 'planning']
+  gerant_salaries: ['tdb', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc'],
+  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins']
 };
 const RN = { chauffeur: 'Chauffeur', preparateur: 'Préparateur', atelier: 'Atelier', gerant: 'Gérant' };
 
