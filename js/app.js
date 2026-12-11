@@ -96,9 +96,14 @@ V.pin = async () => {
 
 V.home = async () => {
   top();
-  const sig = (await St.all('signalements')).filter(s => s.statut !== 'Réparé').length;
+  const sig = (await St.all('signalements')).filter(s => s.statut !== 'Réparé').length, B = {};
+  if (S.me.role === 'chauffeur') B.planning = await planNonVus(S.me.id);
+  if (S.me.role === 'atelier' || isG()) B.atelier = sig;
+  if (isG()) { const d = addDays(today(), 1); if (await St.planValide(d)) { const ch = (await St.users()).filter(u => u.role === 'chauffeur'), P = await St.planning(d), vus = await St.vus(d); B.saisie = ch.filter(u => { const v = vus[u.id]; return !v || v.sig !== sigOf(P.find(x => x.chauffeurs.includes(u.id)), u.id); }).length; } }
+  const tot = Object.values(B).reduce((a, b) => a + b, 0);
+  try { if (navigator.setAppBadge) tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge(); } catch (e) {}
   return `<h2 style="font-size:26px;margin:2px 0">Bonjour ${esc(S.me.nom.split(' ')[0])}</h2><p class="muted" style="margin:0 0 16px">${RN[S.me.role]}</p>
-  <div class="tiles">${mods().map(m => `<button class="tile" data-go="${m}">${m === 'atelier' && sig ? `<span class="badge">${sig}</span>` : ''}${I[MODS[m][1]]}<b>${MODS[m][0]}</b></button>`).join('')}</div>`;
+  <div class="tiles">${mods().map(m => `<button class="tile" data-go="${m}">${B[m] ? `<span class="badge">${B[m]}</span>` : ''}${I[MODS[m][1]]}<b>${MODS[m][0]}</b></button>`).join('')}</div>`;
 };
 
 // --- Pointage salarié ---
@@ -141,6 +146,17 @@ V.pointageDetail = async () => {
 };
 
 // --- Mon planning (chauffeur) ---
+// Signature de la tournée d'un chauffeur : si le gérant la modifie, le « vu » est à refaire.
+const sigOf = (r, uid) => r ? JSON.stringify([r.site, r.tour, r.heure, r.quai, r.num, r.chauffeurs, (r.charniere || []).includes(uid), r.heureCharniere]) : 'repos';
+async function planNonVus(uid) { // nombre de jours (aujourd'hui, demain) avec un planning validé pas encore vu
+  let n = 0;
+  for (const d of [today(), addDays(today(), 1)]) {
+    if (!(await St.planValide(d))) continue;
+    const r = (await St.planning(d)).find(x => x.chauffeurs.includes(uid)), v = (await St.vus(d))[uid];
+    if (!v || v.sig !== sigOf(r, uid)) n++;
+  }
+  return n;
+}
 V.planning = async () => {
   top('Mon planning', 'Aujourd\'hui et demain', true);
   const us = await St.users(), veh = (await St.all('parc')).find(v => v.chauffeur === S.me.id); let h = '';
@@ -148,11 +164,13 @@ V.planning = async () => {
     const ok = await St.planValide(d), r = ok && (await St.planning(d)).find(x => x.chauffeurs.includes(S.me.id));
     h += `<h3 class="sec">${d === today() ? "Aujourd'hui" : 'Demain'} · ${fdate(d)}</h3>`;
     if (!ok) { h += `<div class="card muted">Le planning n'est pas encore validé.</div>`; continue; }
-    if (!r) { h += `<div class="card"><span class="pill p-ok">Repos</span></div>`; continue; }
-    const b = r.chauffeurs.filter(x => x !== S.me.id).map(x => us.find(u => u.id === x)).filter(Boolean);
+    const v = (await St.vus(d))[S.me.id], sig = sigOf(r, S.me.id), vu = v && v.sig === sig, modif = v && !vu;
+    const btn = vu ? `<p style="margin:10px 0 0"><span class="pill p-ok">✓ Vu à ${esc(v.h)}</span></p>` : `${modif ? '<p style="margin:10px 0 0"><span class="pill p-r">Planning modifié</span></p>' : ''}<button class="btn sm" data-act="vu" data-d="${d}" data-sig="${esc(sig)}">J'ai vu mon planning</button>`;
+    if (!r) { h += `<div class="card"><span class="pill p-ok">Repos</span>${btn}</div>`; continue; }
+    const b = r.chauffeurs.filter(x => x !== S.me.id).map(x => us.find(u => u.id === x)).filter(Boolean), ch = (r.charniere || []).includes(S.me.id);
     h += `<div class="card"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:28px;margin:10px 0 4px">${esc(r.heure)}</h3>
     <div class="row"><span>Tournée</span><b>${esc(r.tour)}</b></div>${r.num ? `<div class="row"><span>N° de tournée</span><b>${esc(r.num)}</b></div>` : ''}${r.quai ? `<div class="row"><span>Quai</span><b>${esc(r.quai)}</b></div>` : ''}
-    <div class="row"><span>Charnière avant la tournée</span><b>${(r.charniere || []).includes(S.me.id) ? '<span class="pill p-w">Oui' + (r.heureCharniere ? ' à ' + esc(r.heureCharniere) : '') + '</span>' : 'Non'}</b></div>${veh ? `<div class="row"><span>Véhicule</span><b>${esc(veh.nom)}</b></div>` : ''}<div class="row"><span>Équipe</span><b>${b.length ? 'En binôme avec ' + b.map(x => esc(x.nom)).join(', ') : 'Seul'}</b></div></div>`;
+    ${ch ? `<div class="row"><span>Charnière avant la tournée</span><b><span class="pill p-w">Oui${r.heureCharniere ? ' à ' + esc(r.heureCharniere) : ''}</span></b></div>` : ''}${veh ? `<div class="row"><span>Véhicule</span><b>${esc(veh.nom)}</b></div>` : ''}<div class="row"><span>Équipe</span><b>${b.length ? 'En binôme avec ' + b.map(x => esc(x.nom)).join(', ') : 'Seul'}</b></div>${btn}</div>`;
   }
   return h + `<p class="muted">Tu vois uniquement ton planning.</p>`;
 };
@@ -184,8 +202,10 @@ V.saisie = async () => {
     }
     return `<button class="card row" style="width:100%;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px" data-act="edit" data-t="${esc(t)}"><span><b>${esc(t)}</b><br><small class="muted">${r ? r.chauffeurs.map(x => esc(nom(x)) + ((r.charniere || []).includes(x) ? ' (charnière)' : '')).join(' + ') + (r.quai ? ' · Quai ' + esc(r.quai) : '') + (r.num ? ' · N° ' + esc(r.num) : '') : 'Non attribuée'}</small></span>${r ? `<span class="pill p-b">${r.heure}</span>` : '<span class="pill p-w">À attribuer</span>'}</button>`;
   }).join('');
-  const libres = ch.filter(u => !placed.has(u.id));
+  const libres = ch.filter(u => !placed.has(u.id)), vus = await St.vus(date);
+  const vuTxt = ok ? ch.map(u => { const r = D.find(x => x.chauffeurs.includes(u.id)), v = vus[u.id]; return { u, st: !v ? 'non' : v.sig === sigOf(r, u.id) ? 'vu' : 'modif', h: v && v.h }; }) : [];
   h += `<div class="card"><b>${placed.size} chauffeur(s) placé(s)</b><p class="muted" style="margin:4px 0 0">${libres.length ? 'En repos ou sans tournée : ' + libres.map(u => esc(u.nom)).join(', ') : 'Tous les chauffeurs ont une tournée.'}</p></div>
+  ${ok ? `<div class="card"><b>Lecture du planning : ${vuTxt.filter(x => x.st === 'vu').length} / ${ch.length} chauffeurs</b>${vuTxt.map(x => `<div class="row"><span>${esc(x.u.nom)}</span>${x.st === 'vu' ? `<span class="pill p-ok">✓ Vu à ${esc(x.h)}</span>` : x.st === 'modif' ? '<span class="pill p-w">Modifié, pas revu</span>' : '<span class="pill p-r">Pas encore vu</span>'}</div>`).join('')}</div>` : ''}
   <button class="btn" data-act="valid">Valider et envoyer aux chauffeurs</button>`;
   return h;
 };
@@ -362,6 +382,7 @@ document.addEventListener('click', async e => {
   if (a === 'pd') { const d = b.dataset.d; S.pin = d === '⌫' ? S.pin.slice(0, -1) : (S.pin + d).slice(0, 6); if (S.pin.length === 6) { if (C.modeTest) return login(S.loginUser); } return render(); }
   if (a === 'arr') { await St.add('pointages', { uid: S.me.id, date: today(), arr: hm() }); toast('Arrivée enregistrée à ' + hm()); return render(); }
   if (a === 'dep') { const p = { dep: hm() }; if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
+  if (a === 'vu') { await St.setVu(b.dataset.d, S.me.id, b.dataset.sig, hm()); toast('Merci, c\'est noté'); return render(); }
   if (a === 'puser') { S.param.puser = id; return render(); }
   if (a === 'pback') { delete S.param.puser; return render(); }
   if (a === 'export') return exportMois();

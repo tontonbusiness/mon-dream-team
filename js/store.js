@@ -15,6 +15,7 @@
       pointages: [],      // {id, uid, date, arr, dep, ref, nb}
       planning: {},       // date -> [{site, tour, heure, chauffeurs:[uid, uid]}]
       planValide: {},     // date -> true
+      vus: {},            // date -> {uid: {h: heure, sig}} : planning vu par le salarié
       comptesRendus: [],  // {id, uid, date, site, tour, st, livres, absents, refuses, encaisse}
       pleins: [],         // {id, uid, date, heure, vehicule, litres, km}
       signalements: [],   // {id, uid, date, heure, vehicule, type, desc, photo, statut}
@@ -45,6 +46,8 @@
     async planning(date) { return (db.planning[date] || []).map(r => r.chauffeurs ? r : { site: r.site, tour: r.tour, heure: r.heure, chauffeurs: [r.uid, r.binome].filter(Boolean) }).filter(r => r.site && r.site !== 'Repos'); },
     async setPlanning(date, rows, valide) { db.planning[date] = rows; if (valide) db.planValide[date] = true; save(); },
     async planValide(date) { return !!db.planValide[date]; },
+    async vus(date) { db.vus = db.vus || {}; return db.vus[date] || {}; },
+    async setVu(date, uid, sig, h) { db.vus = db.vus || {}; (db.vus[date] = db.vus[date] || {})[uid] = { sig, h }; save(); },
     async tarifs() { return db.tarifs; },
     async setTarif(k, v) { db.tarifs[k] = v; save(); },
     async reset() { db = blank(); save(); }
