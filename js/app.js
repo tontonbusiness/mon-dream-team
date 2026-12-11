@@ -506,7 +506,10 @@ document.addEventListener('change', async e => {
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, F = Object.fromEntries(new FormData(f));
   if (f.id === 'f-login') {
-    const u = (await St.users()).find(x => x.login.toLowerCase() === $('uid').value.trim().toLowerCase());
+    const us = await St.users(), sl = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z.]/g, ''), v = sl($('uid').value.trim());
+    // identifiant exact, sinon le prénom seul s'il n'y a qu'un salarié avec ce prénom
+    let u = us.find(x => x.login.toLowerCase() === v);
+    if (!u) { const m = us.filter(x => x.login.split('.')[0] === v || sl(x.nom.split(' ')[0]) === v); if (m.length === 1) u = m[0]; else if (m.length > 1) { $('err').textContent = 'Plusieurs salariés s\'appellent ainsi : ajoute l\'initiale du nom (ex. ' + v + '.d)'; return; } }
     if (!u) { $('err').textContent = 'Identifiant inconnu'; return; } S.loginUser = u; S.pin = ''; return render();
   }
   if (f.id === 'f-cr') {
