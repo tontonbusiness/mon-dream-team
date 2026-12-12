@@ -30,7 +30,7 @@ const I = {
   truck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6h12v10H2zM14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>'
 };
 const MODS = {
-  tdb: ['Tableau de bord', 'chart'], pointage: ['Pointage', 'clock'], planning: ['Mon planning', 'cal'],
+  tdb: ['Tableau de bord', 'chart'], recap: ['Récap jour et mois', 'cal'], pointage: ['Pointage', 'clock'], planning: ['Mon planning', 'cal'],
   saisie: ['Planning', 'cal'], cr: ['Compte rendu tournée', 'box'], vehicule: ['Plein cuve et signalement', 'fuel'],
   atelier: ['Atelier', 'tool'], pleins: ['Pleins cuve', 'fuel'], parc: ['Parc véhicules', 'truck'],
   ca: ["Chiffre d'affaires", 'euro'], avis: ['Notes et avis clients', 'star'], tarifs: ['Tarifs', 'doc'], salaries: ['Salariés', 'users'], bulletins: ['Bulletins', 'doc']
@@ -39,8 +39,8 @@ const ROLES = {
   chauffeur: ['pointage', 'planning', 'cr', 'vehicule', 'bulletins'],
   preparateur: ['pointage', 'planning', 'bulletins'],
   atelier: ['atelier', 'bulletins'],
-  gerant_salaries: ['tdb', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc'],
-  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins']
+  gerant_salaries: ['tdb', 'recap', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins', 'atelier', 'pleins', 'parc'],
+  gerant_parc: ['tdb', 'atelier', 'pleins', 'parc', 'recap', 'pointage', 'saisie', 'ca', 'avis', 'cr', 'tarifs', 'salaries', 'bulletins']
 };
 const RN = { chauffeur: 'Chauffeur', preparateur: 'Préparateur', atelier: 'Atelier', gerant: 'Gérant' };
 
@@ -368,6 +368,65 @@ V.tdb = async () => {
   ${absents.length ? `<div class="card"><h3 style="font-size:16px">Pas encore pointés</h3>${absents.slice(0, 12).map(u => `<div class="row"><span>${esc(u.nom)}</span><span class="pill p-w">${RN[u.role]}</span></div>`).join('')}${absents.length > 12 ? `<p class="muted">et ${absents.length - 12} autres</p>` : ''}</div>` : ''}`;
 };
 
+// --- Récap jour et mois (gérant) : qui a fait quoi ---
+async function recapJour(date, us, P) { // une ligne par salarié pour ce jour
+  const ok = await St.planValide(date), pl = ok ? await St.planning(date) : [];
+  return us.map(u => {
+    const r = pl.find(x => x.chauffeurs.includes(u.id)), p = P.find(x => x.uid === u.id && x.date === date) || {};
+    const b = r ? r.chauffeurs.filter(x => x !== u.id) : [];
+    return { u, date, r, p, binome: b, charPrevue: !!(r && (r.charniere || []).includes(u.id)), charFaites: +p.charnieres || 0, min: p.arr && p.dep ? mins(p.arr, p.dep) : 0, absent: !!r && !p.arr };
+  });
+}
+const STAFF = us => us.filter(u => u.role === 'chauffeur' || u.role === 'preparateur');
+V.recap = async () => {
+  const seg = S.param.rseg || 'jour', us = await St.users(), staff = STAFF(us), P = await St.all('pointages'), nom = id => (us.find(u => u.id === id) || {}).nom || '?';
+  const tabs = `<div class="seg"><button class="${seg === 'jour' ? 'on' : ''}" data-act="rseg" data-s="jour">Jour</button><button class="${seg === 'mois' ? 'on' : ''}" data-act="rseg" data-s="mois">Mois</button></div>`;
+  if (S.param.ruser) return V.recapSalarie(us, P);
+  if (seg === 'jour') {
+    const d = S.param.rdate || today(); top('Récap du jour', fdate(d), true);
+    const L = await recapJour(d, staff, P), trav = L.filter(x => x.p.arr).length;
+    return tabs + `<input class="in" type="date" id="rdate" value="${d}" max="${today()}">
+    <div class="kpis" style="margin-top:12px"><div class="kpi"><b>${trav}</b><span>salariés venus</span></div><div class="kpi"><b>${L.filter(x => x.r).length}</b><span>placés au planning</span></div>
+    <div class="kpi"><b>${L.reduce((a, x) => a + x.charFaites, 0)}</b><span>charnières effectuées</span></div><div class="kpi"><b style="color:var(--warn)">${L.filter(x => x.absent).length}</b><span>planifiés non pointés</span></div></div>
+    <div class="card">${L.map(x => `<button class="row" data-act="ruser" data-id="${x.u.id}"><span><b>${esc(x.u.nom)}</b><br><small class="muted">${x.r ? esc(x.r.site + ' ' + x.r.tour) + (x.r.num ? ' · N° ' + esc(x.r.num) : '') + (x.r.quai ? ' · quai ' + esc(x.r.quai) : '') + (x.binome.length ? ' · avec ' + x.binome.map(nom).map(esc).join(', ') : '') : (x.u.role === 'chauffeur' ? 'Repos / non planifié' : RN[x.u.role])}
+     ${x.charPrevue || x.charFaites ? `<br>Charnière : ${x.charPrevue ? 'prévue' : 'non prévue'} · ${x.charFaites} effectuée(s)` : ''}${x.p.ref ? `<br>${esc(x.p.ref)} : ${x.p.nb} produits` : ''}</small></span>
+     <span style="text-align:right;white-space:nowrap">${x.p.arr ? x.p.arr + ' → ' + (x.p.dep || '…') + (x.min ? `<br><small class="muted">${dur(x.min)}</small>` : '') : x.absent ? '<span class="pill p-r">Absent ?</span>' : '<span class="muted">-</span>'}</span></button>`).join('')}</div>`;
+  }
+  const m = S.param.rmois || today().slice(0, 7); top('Récap du mois', m, true);
+  const days = []; const [y, mo] = m.split('-').map(Number), last = new Date(y, mo, 0).getDate();
+  for (let i = 1; i <= last; i++) { const d = m + '-' + pad(i); if (d > today()) break; days.push(d); }
+  const T = {}; staff.forEach(u => T[u.id] = { u, jours: 0, min: 0, sites: {}, charP: 0, charF: 0, prod: 0, abs: 0 });
+  for (const d of days) for (const x of await recapJour(d, staff, P)) { const t = T[x.u.id];
+    if (x.p.arr) t.jours++; t.min += x.min; if (x.r) t.sites[x.r.site] = (t.sites[x.r.site] || 0) + 1; if (x.charPrevue) t.charP++; t.charF += x.charFaites; t.prod += +x.p.nb || 0; if (x.absent) t.abs++; }
+  S.param.rcache = { m, T: Object.values(T).map(t => ({ ...t, u: t.u.id })) };
+  const R = Object.values(T), sites = Object.keys(C.sites);
+  return tabs + `<input class="in" type="month" id="rmois" value="${m}">
+  <div class="kpis" style="margin-top:12px"><div class="kpi"><b>${R.reduce((a, t) => a + Object.values(t.sites).reduce((x, y) => x + y, 0), 0)}</b><span>jours de tournée (tous salariés)</span></div><div class="kpi"><b>${R.reduce((a, t) => a + t.charF, 0)}</b><span>charnières effectuées</span></div></div>
+  ${['chauffeur', 'preparateur'].map(ro => `<h3 class="sec">${RN[ro]}s</h3>` + R.filter(t => t.u.role === ro).map(t => `<button class="card" style="width:100%;text-align:left;color:inherit;cursor:pointer;display:block" data-act="ruser" data-id="${t.u.id}">
+   <div class="row" style="padding-top:0"><b>${esc(t.u.nom)}</b><span class="pill p-b">${t.jours} j · ${dur(t.min)}</span></div>
+   <small class="muted">${ro === 'chauffeur' ? (sites.filter(s => t.sites[s]).map(s => s + ' : ' + t.sites[s]).join(' · ') || 'Aucune tournée') : t.prod + ' produits'}${t.charP || t.charF ? ' · Charnières : ' + t.charF + ' effectuée(s) / ' + t.charP + ' prévue(s)' : ''}${t.abs ? ' · <b style="color:var(--warn)">' + t.abs + ' absence(s)</b>' : ''}</small></button>`).join('')).join('')}
+  <button class="btn ghost" data-act="rexport">Exporter le mois (tableur)</button>`;
+};
+V.recapSalarie = async (us, P) => {
+  const u = us.find(x => x.id === S.param.ruser), m = (S.param.rseg === 'jour' ? (S.param.rdate || today()) : (S.param.rmois || today().slice(0, 7))).slice(0, 7);
+  top(u.nom, 'Récap de ' + m, 'recap');
+  const nom = id => (us.find(x => x.id === id) || {}).nom || '?', [y, mo] = m.split('-').map(Number), last = new Date(y, mo, 0).getDate(); let rows = '', tot = 0, j = 0, cf = 0;
+  for (let i = last; i >= 1; i--) { const d = m + '-' + pad(i); if (d > today()) continue; const x = (await recapJour(d, [u], P))[0]; if (!x.r && !x.p.arr) continue;
+    tot += x.min; if (x.p.arr) j++; cf += x.charFaites;
+    rows += `<div class="row"><span><b>${fshort(d)}</b><br><small class="muted">${x.r ? esc(x.r.site + ' ' + x.r.tour) + (x.binome.length ? ' · avec ' + x.binome.map(nom).map(esc).join(', ') : '') : 'Sans tournée'}${x.charPrevue || x.charFaites ? ' · charnière ' + (x.charPrevue ? 'prévue' : 'non prévue') + ', ' + x.charFaites + ' faite(s)' : ''}${x.p.ref ? ' · ' + esc(x.p.ref) + ' : ' + x.p.nb : ''}</small></span><span style="text-align:right;white-space:nowrap">${x.p.arr ? x.p.arr + ' → ' + (x.p.dep || '…') + (x.min ? `<br><small class="muted">${dur(x.min)}</small>` : '') : '<span class="pill p-r">Absent ?</span>'}</span></div>`; }
+  return `<div class="kpis"><div class="kpi"><b>${j}</b><span>jours travaillés</span></div><div class="kpi"><b>${dur(tot)}</b><span>heures</span></div><div class="kpi"><b>${cf}</b><span>charnières effectuées</span></div></div>
+  <div class="card">${rows || '<span class="muted">Rien ce mois-ci.</span>'}</div><button class="btn ghost" data-act="rback">← Tous les salariés</button>`;
+};
+async function exportRecap() {
+  const m = S.param.rmois || today().slice(0, 7), us = await St.users(), staff = STAFF(us), P = await St.all('pointages'), nom = id => (us.find(u => u.id === id) || {}).nom || '';
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', [y, mo] = m.split('-').map(Number), last = new Date(y, mo, 0).getDate();
+  const lines = [['Date', 'Salarié', 'Profil', 'Site', 'Tournée', 'N° tournée', 'Quai', 'Binôme', 'Charnière prévue', 'Charnières effectuées', 'Arrivée', 'Départ', 'Durée', 'Référence', 'Produits', 'Absent'].map(q).join(';')];
+  for (let i = 1; i <= last; i++) { const d = m + '-' + pad(i); if (d > today()) break;
+    for (const x of await recapJour(d, staff, P)) { if (!x.r && !x.p.arr) continue;
+      lines.push([d, x.u.nom, RN[x.u.role], x.r && x.r.site, x.r && x.r.tour, x.r && x.r.num, x.r && x.r.quai, x.binome.map(nom).join(', '), x.charPrevue ? 'oui' : '', x.charFaites || '', x.p.arr, x.p.dep, x.min ? dur(x.min) : '', x.p.ref, x.p.nb, x.absent ? 'oui' : ''].map(q).join(';')); } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'recap-' + m + '.csv'; a.click();
+}
+
 // --- Notes et avis clients (gérant) ---
 const stars = n => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
 V.avis = async () => {
@@ -508,6 +567,10 @@ document.addEventListener('click', async e => {
   if (a === 'cas') { S.param.cas = b.dataset.s; return render(); }
   if (a === 'st') { const s = (await St.all('signalements')).find(x => x.id === id); await St.update('signalements', id, { statut: s.statut === 'À traiter' ? 'Pris en charge' : 'Réparé' }); return render(); }
   if (a === 'avn') { S.param.avn = +b.dataset.n; document.querySelectorAll('#notes button').forEach(x => x.classList.toggle('on', x === b)); return; }
+  if (a === 'rseg') { S.param.rseg = b.dataset.s; return render(); }
+  if (a === 'ruser') { S.param.ruser = id; return render(); }
+  if (a === 'rback') { delete S.param.ruser; return render(); }
+  if (a === 'rexport') return exportRecap();
   if (a === 'avf') { S.param.avf = b.dataset.s; return render(); }
   if (a === 'delavis') { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer la suppression'; return; } await St.remove('avis', id); return render(); }
   if (a === 'pf') { S.param.pf = b.dataset.s; return render(); }
@@ -521,6 +584,8 @@ document.addEventListener('change', async e => {
   if (t.id === 'sdate') { S.param.sdate = t.value; delete S.param.edit; return render(); }
   if (t.id === 'cadate') { S.param.cadate = t.value; return render(); }
   if (t.id === 'cam') { S.param.cam = t.value; return render(); }
+  if (t.id === 'rdate') { S.param.rdate = t.value; return render(); }
+  if (t.id === 'rmois') { S.param.rmois = t.value; return render(); }
   if (t.id === 'avd') { S.param.avd = t.value; return render(); }
   if (t.id === 'avs') { S.param.avs = t.value; return render(); }
   if (t.id === 'pm') { S.param.pm = t.value; return render(); }
