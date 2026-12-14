@@ -124,6 +124,7 @@ function position() { // position GPS au moment du pointage (null si refusée ou
   return new Promise(res => { if (!navigator.geolocation) return res(null);
     navigator.geolocation.getCurrentPosition(p => res({ lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5), acc: Math.round(p.coords.accuracy) }), () => res(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }); });
 }
+const phs = p => [...(p.photo ? [p.photo] : []), ...(Array.isArray(p.photos) ? p.photos : [])]; // photos d'un pointage (3 au plus)
 V.pointage = async () => {
   if (isG()) return V.pointageEquipe();
   top('Pointage', fdate(today()), true);
@@ -137,7 +138,7 @@ V.pointage = async () => {
     <span class="lbl">Nombre de charnières effectuées (si besoin)</span><input class="in" id="nch" type="number" inputmode="numeric" min="0" placeholder="0"></div>
     <button class="btn alt" data-act="dep" data-id="${p.id}">Je pointe mon départ</button>`;
   else h += `<div class="card" style="text-align:center"><span class="pill p-ok">Journée terminée · ${dur(mins(p.arr, p.dep))}</span></div>`;
-  if (p.arr) h += `<div class="card"><span class="lbl">Photo (en cas de besoin)</span>${p.photo ? `<img class="photo" src="${p.photo}" alt="Photo du pointage">` : ''}<input class="in" type="file" accept="image/*" capture="environment" id="pphoto" data-pid="${p.id}"></div>`;
+  if (p.arr) h += `<div class="card"><span class="lbl">Photo (en cas de besoin)</span>${phs(p).map((x, i) => `<img class="photo" src="${x}" alt="Photo ${i + 1} du pointage">`).join('')}${phs(p).length < 3 ? `<input class="in" type="file" accept="image/*" capture="environment" id="pphoto" data-pid="${p.id}">${phs(p).length ? `<small class="muted">Encore ${3 - phs(p).length} photo(s) possible(s)</small>` : ''}` : '<small class="muted">3 photos maximum par pointage</small>'}</div>`;
   return h;
 };
 
@@ -161,7 +162,7 @@ V.pointageDetail = async () => {
   const days = Array.from({ length: 14 }, (_, i) => addDays(S.param.pdate || today(), -i));
   let tot = 0, nbj = 0;
   const rows = days.map(d => { const p = P.find(x => x.date === d) || {}; if (p.arr) nbj++; if (p.arr && p.dep) tot += mins(p.arr, p.dep);
-    return `<div class="row"><span><b>${fshort(d)}</b>${p.ref ? `<br><small class="muted">${esc(p.ref)} : ${p.nb} produits</small>` : ''}${p.charnieres ? `<br><small class="muted">${p.charnieres} charnière(s)</small>` : ''}${p.arrPos ? `<br><small class="muted">Arrivée : ${mapLink(p.arrPos)}</small>` : ''}${p.depPos ? `<br><small class="muted">Départ : ${mapLink(p.depPos)}</small>` : ''}${p.photo ? `<br><img class="photo" style="max-width:160px" src="${p.photo}" alt="Photo">` : ''}</span><span style="text-align:right;white-space:nowrap">${!p.arr ? '<span class="muted">-</span>' : p.arr + ' → ' + (p.dep || 'en poste') + (p.dep ? `<br><small class="muted">${dur(mins(p.arr, p.dep))}</small>` : '')}</span></div>`; }).join('');
+    return `<div class="row"><span><b>${fshort(d)}</b>${p.ref ? `<br><small class="muted">${esc(p.ref)} : ${p.nb} produits</small>` : ''}${p.charnieres ? `<br><small class="muted">${p.charnieres} charnière(s)</small>` : ''}${p.arrPos ? `<br><small class="muted">Arrivée : ${mapLink(p.arrPos)}</small>` : ''}${p.depPos ? `<br><small class="muted">Départ : ${mapLink(p.depPos)}</small>` : ''}${phs(p).map(x => `<br><img class="photo" style="max-width:160px" src="${x}" alt="Photo">`).join('')}${p.corrections ? `<br><small class="muted">Corrigé par le gérant (${p.corrections.length} fois)</small>` : ''}</span><span style="text-align:right;white-space:nowrap">${!p.arr ? '<span class="muted">-</span>' : p.arr + ' → ' + (p.dep || 'en poste') + (p.dep ? `<br><small class="muted">${dur(mins(p.arr, p.dep))}</small>` : '')}</span></div>`; }).join('');
   return `<div class="kpis"><div class="kpi"><b>${dur(tot)}</b><span>travaillées</span></div><div class="kpi"><b>${nbj}</b><span>jours pointés</span></div></div><div class="card">${rows}</div>
   <button class="btn ghost" data-act="pback">← Toute l'équipe</button>`;
 };
@@ -469,7 +470,7 @@ V.salaries = async () => {
   return `<p class="muted" style="margin-top:0">${C.modeTest ? 'Mode test : les noms saisis ici restent sur ce téléphone. Les vrais comptes seront créés avec Supabase.' : 'Le salarié se connecte avec son identifiant puis son code personnel. Code oublié ou nouveau téléphone : bouton « Nouveau code ».'}</p>` + h0 +
   `<button class="btn ghost sm" style="margin:0 0 12px" data-act="prenoms">Identifiants = prénoms</button>` +
   (isG() ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Importer la configuration</summary><p class="muted">${C.modeTest ? 'Colle ici le texte de configuration (salariés et tarifs). Les données de test de ce téléphone seront effacées.' : 'Colle ici le texte de configuration : les salariés qui manquent sont créés (avec leur code d\'activation), les tarifs et les véhicules sont enregistrés. Les comptes existants ne sont pas modifiés.'}</p><textarea class="in" id="cfg" rows="5" placeholder="MDT-CONFIG {...} ou MDT-PARC {...}"></textarea><button class="btn sm" data-act="import">Importer</button></details>` : '') +
-  ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="flex:none">Identifiant</small><input class="in" style="min-height:38px;padding:6px 10px" data-ulogin="${u.id}" value="${esc(u.login)}" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Identifiant de ${esc(u.nom)}">${!C.modeTest && u.id !== S.me.id ? `<button class="tb" style="background:var(--bg);color:var(--ink);font-size:12px;width:auto;padding:0 10px;flex:none" data-act="newcode" data-id="${u.id}">Nouveau code</button>` : ''}</div></div>`).join('')}</div>`).join('');
+  ['gerant', 'atelier', 'chauffeur', 'preparateur'].map(r => `<h3 class="sec">${RN[r]}s</h3><div class="card">${us.filter(u => u.role === r).map(u => `<div style="padding:6px 0;border-bottom:1px solid var(--line)">${u.bloque_jusqua && new Date(u.bloque_jusqua) > new Date() ? `<span class="pill" style="background:var(--warn);color:#fff;margin-bottom:4px;display:inline-block">Compte bloqué (codes faux) — « Nouveau code » pour le débloquer</span>` : ''}<input class="in" data-uname="${u.id}" value="${esc(u.nom)}" aria-label="Nom"><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="flex:none">Identifiant</small><input class="in" style="min-height:38px;padding:6px 10px" data-ulogin="${u.id}" value="${esc(u.login)}" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Identifiant de ${esc(u.nom)}">${!C.modeTest && u.id !== S.me.id ? `<button class="tb" style="background:var(--bg);color:var(--ink);font-size:12px;width:auto;padding:0 10px;flex:none" data-act="newcode" data-id="${u.id}">Nouveau code</button>` : ''}</div></div>`).join('')}</div>`).join('');
 };
 
 // --- Bulletins ---
@@ -504,10 +505,14 @@ document.addEventListener('click', async e => {
   if (a === 'cancelpin') { S.loginUser = null; S.pin = ''; S.pinErr = ''; return render(); }
   if (a === 'pd') { const d = b.dataset.d; S.pin = d === '⌫' ? S.pin.slice(0, -1) : (S.pin + d).slice(0, 6); if (S.pin.length === 6) { if (C.modeTest) return login(S.loginUser);
     const pin = S.pin; S.pin = ''; S.pinErr = '';
-    if (await St.connecter(S.loginUser.id, pin)) { const me = await St.moi(); if (me) return login(me); }
-    S.pinErr = 'Code incorrect, réessaie'; } else S.pinErr = ''; return render(); }
-  if (a === 'arr') { b.disabled = true; b.textContent = 'Enregistrement de la position…'; const h0 = hm(), pos = await position(); await St.add('pointages', { uid: S.me.id, date: today(), arr: h0, arrPos: pos }); toast('Arrivée enregistrée à ' + h0 + (pos ? '' : ' (sans position)')); return render(); }
-  if (a === 'dep') { const p = { dep: hm() }; if ($('nch') && $('nch').value !== '') p.charnieres = Math.max(0, parseInt($('nch').value) || 0); b.disabled = true; b.textContent = 'Enregistrement de la position…'; p.depPos = await position(); if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } await St.update('pointages', id, p); toast('Départ enregistré, bonne soirée'); return render(); }
+    let r; try { r = await St.connecter(S.loginUser.id, pin); } catch (e) { r = { erreur: 'reseau' }; }
+    if (r.ok) { const me = await St.moi(); if (me) return login(me); }
+    S.pinErr = r.erreur === 'bloque' ? 'Trop d\'erreurs : réessaie dans ' + r.minutes + ' min'
+      : r.erreur === 'bloque_gerant' ? 'Compte bloqué : demande un nouveau code au gérant'
+      : r.erreur === 'faux' ? 'Code incorrect' + (r.essais <= 2 ? ' (encore ' + r.essais + ' essai' + (r.essais > 1 ? 's' : '') + ' avant blocage)' : ', réessaie')
+      : r.erreur === 'reseau' ? 'Pas de connexion internet ?' : 'Code incorrect, réessaie'; } else S.pinErr = ''; return render(); }
+  if (a === 'arr') { b.disabled = true; b.textContent = 'Enregistrement de la position…'; const pos = await position(); let r; try { r = C.modeTest ? await St.add('pointages', { uid: S.me.id, date: today(), arr: hm(), arrPos: pos }) : await St.pointerArrivee(pos); } catch (e) { toast(/deja/.test(e.message) ? 'Arrivée déjà pointée aujourd\'hui' : 'Erreur, réessaie'); return render(); } toast('Arrivée enregistrée à ' + r.arr + (pos ? '' : ' (sans position)')); return render(); }
+  if (a === 'dep') { const p = { dep: hm() }; if ($('nch') && $('nch').value !== '') p.charnieres = Math.max(0, parseInt($('nch').value) || 0); b.disabled = true; b.textContent = 'Enregistrement de la position…'; p.depPos = await position(); if ($('ref')) { p.ref = $('ref').value; p.nb = Math.max(0, parseInt($('nb').value) || 0); } try { if (C.modeTest) await St.update('pointages', id, p); else { const { dep, depPos, ...extra } = p; await St.pointerDepart(id, depPos, extra); } } catch (e) { toast(/deja/.test(e.message) ? 'Départ déjà pointé' : /trop_tard/.test(e.message) ? 'Arrivée trop ancienne : vois avec le gérant' : 'Erreur, réessaie'); return render(); } toast('Départ enregistré, bonne soirée'); return render(); }
   if (a === 'prenoms') {
     // identifiant = prénom (sans accent, en minuscules) ; si deux salariés ont le même prénom : prénom.initiale du nom
     const us = await St.users(), sl = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
@@ -590,7 +595,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'avs') { S.param.avs = t.value; return render(); }
   if (t.id === 'pm') { S.param.pm = t.value; return render(); }
   if (d.tar != null) { await St.setTarif(d.tar, t.value === '' ? undefined : num(t.value)); return toast('Prix enregistré'); }
-  if (d.pid) { const f = t.files[0]; if (!f) return; const ph = await compress(f); await St.update('pointages', d.pid, { photo: ph }); toast('Photo enregistrée'); return render(); }
+  if (d.pid) { const f = t.files[0]; if (!f) return; const ph = await compress(f); try { if (C.modeTest) { const q = (await St.all('pointages')).find(x => x.id === d.pid) || {}; await St.update('pointages', d.pid, { photos: [...(q.photos || []), ph] }); } else await St.photoPointage(d.pid, ph); } catch (e) { toast(/trois/.test(e.message) ? '3 photos maximum par pointage' : 'Erreur, réessaie'); return render(); } toast('Photo enregistrée'); return render(); }
   if (d.vch != null) { await St.update('parc', d.vch, { chauffeur: t.value || null }); return toast(t.value ? 'Chauffeur attribué' : 'Attribution retirée'); }
   if (d.veh) { await St.update('parc', d.veh, { nom: t.value.trim() || 'Sans nom' }); return toast('Véhicule renommé'); }
   if (d.ulogin) {
@@ -618,7 +623,7 @@ document.addEventListener('submit', async e => {
     if (/^(\d)\1{5}$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin)) return err('Code trop simple, choisis-en un autre');
     let id; try { id = await St.activer(S.loginUser.login, code, pin); } catch (e) { return err(/bloque/.test(e.message) ? 'Trop d\'essais : demande un nouveau code au gérant' : /deja/.test(e.message) ? 'Compte déjà activé : reviens en arrière et tape ton code' : 'Erreur, réessaie'); }
     if (!id) return err('Code d\'activation incorrect');
-    if (await St.connecter(id, pin)) { const me = await St.moi(); if (me) return login(me); }
+    if ((await St.connecter(id, pin)).ok) { const me = await St.moi(); if (me) return login(me); }
     return err('Compte activé : reviens en arrière et connecte-toi');
   }
   if (f.id === 'f-sal') {

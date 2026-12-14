@@ -30,7 +30,16 @@
     },
     async etatLogin(login) { return ok(await sb.rpc('etat_login', { p_login: login })) || {}; },
     async activer(login, code, pin) { return ok(await sb.rpc('activer_compte', { p_login: login, p_code: code, p_pin: pin })); },
-    async connecter(id, pin) { const { error } = await sb.auth.signInWithPassword({ email: emailOf(id), password: pin }); clear(); return !error; },
+    // le code personnel est vérifié par la base (blocage après erreurs) ; elle renvoie une clé de connexion à usage unique
+    async connecter(id, pin) {
+      const r = ok(await sb.rpc('connexion', { p_id: id, p_pin: pin })) || {};
+      if (!r.ok) return r;
+      const { error } = await sb.auth.signInWithPassword({ email: emailOf(id), password: r.secret }); clear();
+      return error ? { erreur: 'reseau' } : { ok: true };
+    },
+    async pointerArrivee(pos) { const r = ok(await sb.rpc('pointer_arrivee', { p_pos: pos })); clear(); return { ...r.data, id: r.id, uid: r.uid, date: r.date }; },
+    async pointerDepart(id, pos, extra) { const r = ok(await sb.rpc('pointer_depart', { p_id: id, p_pos: pos, p_extra: extra || {} })); clear(); return { ...r.data, id: r.id, uid: r.uid, date: r.date }; },
+    async photoPointage(id, photo) { ok(await sb.rpc('photo_pointage', { p_id: id, p_photo: photo })); clear(); },
     async deconnecter() { clear(); await sb.auth.signOut({ scope: 'local' }); },
     // ---------- salariés (gérant) ----------
     async creerSalarie(login, nom, role, focus) { const c = ok(await sb.rpc('creer_salarie', { p_login: login, p_nom: nom, p_role: role, p_focus: focus || null })); clear(); return c; },
@@ -38,7 +47,7 @@
     async codesActivation() { return ok(await sb.rpc('codes_activation')) || []; },
 
     // ---------- mêmes fonctions qu'en mode test ----------
-    async users() { return memo('users', async () => ok(await sb.from('salaries').select('id,login,nom,role,focus,actif,active').eq('actif', true).order('nom'))); },
+    async users() { return memo('users', async () => ok(await sb.from('salaries').select('id,login,nom,role,focus,actif,active,echecs,bloque_jusqua').eq('actif', true).order('nom'))); },
     async updateUser(id, patch) { ok(await sb.from('salaries').update(patch).eq('id', id)); clear(); },
     async all(name) { return memo('all:' + name, async () => ok(await sb.from('elements').select('id,uid,date,data').eq('coll', name).order('created_at')).map(fromEl)); },
     async add(name, obj) { const r = ok(await sb.from('elements').insert(toEl(name, obj)).select('id,uid,date,data').single()); clear(); return fromEl(r); },
