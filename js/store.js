@@ -39,6 +39,7 @@
     },
     async pointerArrivee(pos) { const r = ok(await sb.rpc('pointer_arrivee', { p_pos: pos })); clear(); return { ...r.data, id: r.id, uid: r.uid, date: r.date }; },
     async pointerDepart(id, pos, extra) { const r = ok(await sb.rpc('pointer_depart', { p_id: id, p_pos: pos, p_extra: extra || {} })); clear(); return { ...r.data, id: r.id, uid: r.uid, date: r.date }; },
+    async crDejaEnvoye(date, site, tour) { return ok(await sb.rpc('cr_deja_envoye', { p_date: date, p_site: site, p_tour: tour })); },
     async photoPointage(id, photo) { ok(await sb.rpc('photo_pointage', { p_id: id, p_photo: photo })); clear(); },
     async deconnecter() { clear(); await sb.auth.signOut({ scope: 'local' }); },
     // ---------- salariés (gérant) ----------

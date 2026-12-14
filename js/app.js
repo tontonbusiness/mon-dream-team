@@ -250,7 +250,10 @@ V.cr = async () => {
     const r = (await St.planValide(today())) && (await St.planning(today())).find(x => x.chauffeurs.includes(S.me.id));
     if (!r || !C.compteRenduSites.includes(r.site) || !/^Livreur/.test(r.tour))
       return `<div class="card" style="text-align:center"><h3>Pas de compte rendu à faire</h3><p class="muted">${r ? 'Ta tournée du jour (' + esc(r.site + ' ' + r.tour) + ') est au forfait : pas de compte rendu.' : "Tu n'as pas de tournée NAGA ou Montpellier aujourd'hui dans le planning validé."}</p></div>`;
-    const prev = all.find(c => c.date === today() && c.site === r.site && c.tour === r.tour);
+    const prev = all.find(c => c.date === today() && c.site === r.site && c.tour === r.tour && c.uid === S.me.id);
+    // compte rendu déjà envoyé par le binôme : on le dit, sans montrer ses chiffres
+    if (!prev && !C.modeTest && (await St.crDejaEnvoye(today(), r.site, r.tour)) === 'binome')
+      return `<div class="card" style="text-align:center"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:26px;margin:10px 0 4px">${esc(r.tour)}</h3><span class="pill p-ok">Compte rendu déjà envoyé par ton binôme</span><p class="muted" style="margin-top:8px">Un seul compte rendu par tournée. En cas d'erreur, préviens le gérant.</p></div>`;
     S.param.crTarget = { site: r.site, tour: r.tour, id: prev && prev.id };
     const by = prev && us.find(u => u.id === prev.uid);
     if (prev && !S.param.crEdit) return `<div class="card"><span class="pill p-b">${esc(r.site)}</span><h3 style="font-size:26px;margin:10px 0 4px">${esc(r.tour)}</h3><span class="pill p-ok">Compte rendu envoyé${by && by.id !== S.me.id ? ' par ' + esc(by.nom) : ''}</span>
@@ -645,8 +648,13 @@ document.addEventListener('submit', async e => {
   if (f.id === 'f-cr') {
     const v = { livres: +F.livres || 0, absents: +F.absents || 0, refuses: +F.refuses || 0, encaisse: num(F.encaisse) }, T = S.param.crTarget;
     if (T && T.id) { await St.update('comptesRendus', T.id, v); S.param.crEdit = false; toast('Compte rendu corrigé'); return render(); }
-    if (T) await St.add('comptesRendus', { uid: S.me.id, date: today(), site: T.site, tour: T.tour, st: 'Dream Team', ...v });
-    else await St.add('comptesRendus', { uid: S.me.id, date: today(), site: F.site, tour: F.tour, st: F.st, ...v });
+    try {
+      if (T) await St.add('comptesRendus', { uid: S.me.id, date: today(), site: T.site, tour: T.tour, st: 'Dream Team', ...v });
+      else await St.add('comptesRendus', { uid: S.me.id, date: today(), site: F.site, tour: F.tour, st: F.st, ...v });
+    } catch (e) {
+      if (/cr_une_par_tournee|duplicate/i.test(e.message)) { toast('Compte rendu déjà envoyé pour cette tournée'); return render(); }
+      throw e;
+    }
     toast('Compte rendu envoyé'); return render();
   }
   if (f.id === 'f-plein') { await St.add('pleins', { uid: S.me.id, date: today(), heure: hm(), vehicule: F.vehicule, litres: num(F.litres), km: +F.km || 0 }); toast('Plein enregistré'); return go('home'); }
